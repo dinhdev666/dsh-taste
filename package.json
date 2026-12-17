@@ -1,7 +1,18 @@
 {
   "name": "dsh-taste",
   "version": "2.5.1",
-  "description": "DeepSeek Harness native plugin for taste-skill: the skill ships inside the package, upstream's scripts become tools, and it re-packages itself from upstream.",
+  "description": "DSH Taste is a DeepSeek Harness plugin for the taste-skill design skill: the vendored skill and its checkers ship inside the package, Plugin Manager metadata covers every DSH language, and the project's own features grow beside the port.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "taste-skill",
+    "agent-skill",
+    "design",
+    "frontend",
+    "anti-slop"
+  ],
   "license": "MIT",
   "author": "dsh-taste contributors",
   "type": "module",
