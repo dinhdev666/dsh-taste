@@ -1,0 +1,56 @@
+name: upstream-sync
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check for upstream drift
+        id: check
+        continue-on-error: true
+        run: node scripts/vendor.mjs --check
+
+      - name: Re-vendor and bump the patch version
+        if: steps.check.outcome == 'failure'
+        run: |
+          node scripts/vendor.mjs
+          node -e "
+            const fs = require('node:fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const [major, minor, patch] = pkg.version.split('.');
+            pkg.version = [major, minor, Number(patch) + 1].join('.');
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+          "
+
+      - name: Stage the sync branch
+        if: steps.check.outcome == 'failure'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git checkout -B chore/upstream-sync
+          git add -A
+          git commit -m 'chore: sync upstream taste-skill'
+          git push --force -u origin chore/upstream-sync
+
+      - name: Open the pull request
+        if: steps.check.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          COMMIT=$(node -p "require('./upstream.lock.json').sources[0].commit")
+          gh pr create --base main --head chore/upstream-sync \
+            --title 'chore: sync upstream taste-skill' \
+            --body "Automated re-vendor of the vendored skill. Upstream commit: ${COMMIT}. Review the diff under skills/ and merge when it looks right."
