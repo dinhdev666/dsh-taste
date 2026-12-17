@@ -1,0 +1,19 @@
+# Local reference material (never tracked)
+refers/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Logs and temp files
+*.log
+*.tmp
+tmp/
+
+# Build and runtime scratch
+node_modules/
+.taste-skill/
+.vendor-tmp/
+.superpowers/
