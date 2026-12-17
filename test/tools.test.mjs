@@ -65,6 +65,7 @@ test('render reports state, exit code, stdout and the findings note', async () =
   assert.match(text, /FAIL/)
   assert.match(text, /\[exit code: 1\]/)
   assert.match(text, /not an execution failure/)
+  assert.match(text, /^DSH Taste taste_gate — /)
 })
 
 test('taste_run refuses a path outside the skill and accepts a nested script', async () => {
@@ -87,6 +88,7 @@ test('taste_status reports the interpreter and the vendored commit', async () =>
   assert.equal(value.scripts.includes('gate.mjs'), true)
   const text = status.output.render({}, value).map((block) => block.text).join('\n')
   assert.match(text, /node/i)
+  assert.match(text, /^DSH Taste \d+\.\d+\.\d+/)
 })
 
 test('taste_status says whether the configured interpreter exists', async () => {

@@ -29,7 +29,9 @@ test('each locale carries display metadata with the same keys as English', async
     const locale = await readLocale(language)
     assert.deepEqual(Object.keys(locale.meta).sort(), Object.keys(english.meta).sort(), language)
     assert.equal(typeof locale.meta.title, 'string', language)
-    assert.equal(locale.meta.title.trim().length > 0, true, language)
+    // The display name is the same in every language; only the description is
+    // translated.
+    assert.equal(locale.meta.title, 'DSH Taste', language)
     assert.equal(typeof locale.meta.description, 'string', language)
     assert.equal(locale.meta.description.trim().length > 40, true, language)
   }
