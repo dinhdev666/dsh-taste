@@ -2,8 +2,9 @@
 
 **Status:** approved approach, awaiting design approval
 **Date:** 2026-12-16
+**Revision:** 2 — decisions taken after the builder check are folded in
 **Repo:** `D:\DevSpace\dsh-taste`
-**Upstream:** [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT), version 2.5.1, vendored copy at `refers/taste-skill`
+**Upstream:** [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT). The copy under `refers/taste-skill` states version 2.5.1; the pinned commit is what actually identifies the vendored content.
 **Reference port:** `refers/dsh-taste` v0.3.5 (architecture model; its script wiring is known-broken, see Constraints)
 
 ## Intent
@@ -45,7 +46,8 @@ instead of asserting quality in prose.
   Upstream moved them to `Leonxlnx/taste-skill-classics`; they are out of scope.
 - Porting the image-generation skills (`brandkit`, `image-to-code`, `imagegen-*`),
   which live in `Leonxlnx/imagegen-skills`.
-- A Claude-Code / Codex hook bridge, and `gate.mjs --hook` modes.
+- A Claude-Code / Codex hook bridge. `gate.mjs --hook` is not called in v1 (see
+  *Deferred: turn-end gate*).
 - Shipping or running upstream's own test suite (`tests/*.mjs`, which needs the
   `yaml` npm package that upstream's repo does not declare).
 - A Web UI panel, a marketplace listing, or a client-side component.
@@ -94,6 +96,12 @@ instead of asserting quality in prose.
   `CHROME_PATH` override) and optional `ffmpeg` for WebP output. Browser scripts open
   localhost ports in the 5200–5799 range, write state into `.taste-skill/` under the
   working directory, and reach the network (jsdelivr, Wikimedia, Google Fonts).
+- This machine's git has `core.autocrlf=true`, so a root `.gitattributes` is required:
+  without it a Windows checkout rewrites the vendored tree, `treeHash` stops matching,
+  and the vendor-integrity test fails. Upstream's own index stores `skills/taste-skill`
+  as LF (983 `i/lf`, 151 `i/-text` binaries, zero CRLF), so declaring `skills/** -text`
+  freezes exactly those bytes. The reference port ships the same file for the same
+  reason.
 
 ## Approaches considered
 
@@ -137,6 +145,7 @@ dsh-taste/
   NOTICE.md                     # third-party content: upstream MIT + provenance
   package.json
   cordis.patch.yml              # bundle patch: inserts the plugin row
+  .gitattributes                # forces LF in the repo; skills/** is never converted
   .gitignore
   .github/workflows/ci.yml              # tests on linux + windows
   .github/workflows/upstream-sync.yml   # daily drift check -> PR
@@ -248,6 +257,12 @@ Skill = { dir, name, description, whenToUse|null, modelInvocable, userInvocable,
   skipped: [{ dir, name?, reason }], skills: [{ dir, name, files, treeHash }] }
 ```
 
+`upstream.config.json` declares `ref: "main"` — a moving branch, so `--check` can detect
+drift at all. The immutable identity is the commit recorded in `upstream.lock.json`, and
+the vendored bytes match that commit exactly. Version strings are never hardcoded:
+`README.md` and `NOTICE.md` name the pinned commit, and `taste_status` reports the commit
+together with the version upstream states in its own frontmatter.
+
 ### Serving the skill — `lib/provider.js`
 
 `createSkillProvider(cfg, control)` returns `{ name: 'taste-provider', list, get }`.
@@ -267,9 +282,11 @@ Skill = { dir, name, description, whenToUse|null, modelInvocable, userInvocable,
   strips the frontmatter using `bodyStart`, applies serve-time adaptation, and returns a
   definition whose `name` equals the candidate `name`.
 - `modelInvocable` is re-read live from `SKILL.md` on every `list()`/`get()` (a regex
-  over the frontmatter, no YAML parse) so the DSH skill panel's enable/disable toggle —
-  which rewrites `disable-model-invocation` — takes effect without a reinstall. The
-  manifest value is the default.
+  over the frontmatter, no YAML parse), with the manifest value as the default. Nothing
+  in DSH 0.3.0-rc.2 writes `disable-model-invocation` — no skill-explorer panel ships
+  with it — so this is defensive rather than wired: one small read, and correct the
+  moment a host does support the toggle. The vendored file lives inside the installed
+  package, so a reinstall overwrites it either way.
 - Read failures are swallowed for the invocation field only; a failure to read the body
   makes `get()` return `undefined`.
 
@@ -298,9 +315,8 @@ silently clamps). All fields optional:
 | `rank` | integer 1–10000 | `380` | Wins over user-level skills (400/500), loses to project-level (100/200/300). |
 | `timeoutMs` | integer 10000–3600000 | `300000` | Default deadline; the generic runner uses it. |
 | `graceMs` | integer 1000–120000 | `10000` | Passed to the subprocess seam's `graceMs`. |
-| `nodePath` | string | `process.execPath` | Interpreter for the scripts; env override `DSH_TASTE_NODE`. |
+| `nodePath` | string | `DSH_NODE_EXECUTABLE ?? process.execPath` | Interpreter for the scripts; env override `DSH_TASTE_NODE` wins last. |
 | `chromePath` | string | unset | Exported as `CHROME_PATH` to spawned scripts when set. |
-| `gateOnStop` | boolean | `false` | Opt-in gate on turn end (below). |
 | `listScripts` | boolean | `false` | When true, `taste_status` also prints the script inventory. |
 
 Per-tool deadlines (declared `timeoutMs` on the tool definition, passed through to the
@@ -312,6 +328,11 @@ runner): `taste_status` 15 s, `taste_start` 120 s, `taste_copy_lint` 180 s,
 
 One runner, used by every tool and command:
 
+- The interpreter is `cfg.nodePath`, defaulting to `DSH_NODE_EXECUTABLE ?? process.execPath`.
+  In the packaged app `process.execPath` is the Harness executable, which behaves as Node
+  only because `ELECTRON_RUN_AS_NODE=1` is inherited. The runner sets that variable
+  explicitly on the child instead of relying on inheritance, and `taste_status` proves
+  the interpreter by running it with `--version`.
 - `argv = [cfg.nodePath, <abs script path>, ...positional, ...flags]` — never a shell,
   never string interpolation. The script path is always resolved inside the vendored
   skill directory; a path escaping it is rejected before spawn.
@@ -325,19 +346,31 @@ One runner, used by every tool and command:
 - Deadline: `AbortSignal.any([exec.signal, AbortSignal.timeout(deadline)])`, recorded
   so the result can distinguish "timed out" from "cancelled by the caller".
 - After `done` settles, both readers are read from offset 0. The canonical returned value
-  is `{ ok, exitCode, signal, timedOut, argv, stdout, stderr, truncated, spillPath }`,
-  where `argv` omits the interpreter.
+  is `{ ok, state, exitCode, signal, timedOut, argv, stdout, stderr, truncated,
+  spillPath }`, where `argv` omits the interpreter and `state` is the per-script
+  interpretation below.
 - `env`: the parent environment plus `CHROME_PATH` when configured, plus
   `TASTE_SKILL_*` passthrough.
 
 ### Tools — `lib/tools.js`
 
 Shared behaviour: every tool declares `output.schema` and a `render` that returns text
-blocks. A non-zero exit is **not** an error — it is data in the canonical value, and the
-renderer appends the DSH-conventional `[exit code: N]` marker last, preceded by a
-one-line explanation of the script's own exit vocabulary (`0` clean, `1` findings,
-`2` uncheckable/usage) so the model does not read findings as a crash. Only a spawn
-failure, a missing script, or a timeout is an error.
+blocks. A non-zero exit is **not** an error — it is data in the canonical value. The
+renderer appends the DSH-conventional `[exit code: N]` marker last, preceded by the
+script's own state word, because upstream's scripts do not share one exit vocabulary:
+
+| Script | Exit codes |
+| --- | --- |
+| `copy-lint.mjs` | `0` clean, `1` findings, `2` usage or unreadable |
+| `consistency.mjs` | `0` clean, `1` FAIL, `2` uncheckable or misuse, `130` interrupted |
+| `gate.mjs` | `0` PASS/OFF/DONE, `1` FAIL or OPEN, `2` ERROR, `3` SETUP |
+| `shoot.mjs`, `perf.mjs` | `0` ok, `1` usage error or missing file, `2` timeout |
+| `start.mjs`, `photos.mjs`, `icons.mjs`, `moments.mjs`, `effects.mjs` | `0` ok, non-zero invalid ask |
+
+`state` is derived from the script plus the exit code — `PASS`, `FAIL`, `OPEN`, `SETUP`,
+`FINDINGS`, `CLEAN`, `USAGE`, `ERROR`, `TIMED_OUT` — and it is what the renderer words
+and what the commands branch on. Only a spawn failure, a missing script, a timeout, or an
+unrecognized non-zero code is an execution error.
 
 | Tool | Script | Parameters |
 | --- | --- | --- |
@@ -368,21 +401,24 @@ their output is self-explanatory:
 
 Flags are parsed locally: `--flag`, `--flag=value`, and `--key value`; only double
 quotes group an argument; backslashes are preserved (Windows paths). An unrecognized
-flag and its value are passed through verbatim. `exitCode` 0 or 1 renders as
-`kind: 'success'` (findings are a conclusion); anything else, a throw, or a spawn
-failure renders as `kind: 'error'`. Missing required arguments render the usage hint as
-`kind: 'error'`.
+flag and its value are passed through verbatim. A command renders `kind: 'error'` only
+for a usage exit (`2` on `copy-lint`/`consistency`), a spawn failure, a timeout, or a
+throw. Every conclusion a script can reach is `kind: 'success'` — including `gate.mjs`
+exit 1 (FAIL or OPEN) and exit 3 (SETUP) — because those are the answers that were asked
+for. Missing required arguments render the usage hint as `kind: 'error'`.
 
 The skill itself is user-invocable, so `/dsh-taste` loads it without a tool round trip.
 
-### Turn-end gate (opt-in)
+### Deferred: turn-end gate
 
-DSH has a serial `agent/turn-stopping` extension point, the analogue of Claude Code's
-Stop hook. With `gateOnStop: true` (default **false** — a browser gate on every turn end
-is expensive), the plugin listens there and, only when the session's working directory
-contains an armed `.taste-skill/build.json`, runs `gate.mjs` and steers the model when
-the gate reports `OPEN`. When disabled, nothing listens and `taste_gate` remains the
-manual path.
+DSH has a serial `agent/turn-stopping` extension point and `agent.steer()`, so the
+equivalent of Claude Code's Stop hook is reachable. It is deliberately **out of v1
+scope**. Upstream's hook mode spends rounds against `.taste-skill/gate.json` with
+`stop_hook_active` and IDLE guards, and a naive listener that ran `gate.mjs` on every
+turn end would burn those rounds and then report `OPEN` for a build the model never
+touched. Doing it properly means calling upstream's hook protocol and reproducing its
+invariants — a feature of its own. Until then `taste_gate` and `/taste-gate` are the
+only paths.
 
 ### Tests — `test/plugin.test.mjs`
 
@@ -406,18 +442,23 @@ manual path.
   flag passthrough.
 - Exit-code convention: a script exiting 1 produces a success result whose text carries
   the findings explanation and the `[exit code: 1]` marker.
-- Real-script smoke tests, offline: `start.mjs types --page software`,
+- Real-script smoke tests, offline: `start.mjs types --page software`, and
   `copy-lint.mjs` against an authored fixture page (one clean, one with planted
-  findings). Browser-dependent scripts (`consistency`, `gate`, `shoot`, `perf`) run only
-  when a Chrome-family binary is detected; otherwise the test is skipped with a message.
+  findings). Only these are offline. Browser-dependent scripts (`consistency`, `gate`,
+  `shoot`, `perf`) are gated on `TASTE_BROWSER_TESTS=1` **and** a detected Chrome-family
+  binary: GitHub runners do have Chrome, and those scripts reach the network, with
+  `gate.mjs` alone budgeting 570 s, so they never run in the default test pass.
 - Vendor integrity: recompute every `treeHash` from `skills/` and compare with
   `upstream.lock.json` (offline, no network).
 
 ### CI
 
-- `ci.yml` — on push and PR: `npm test` on `ubuntu-latest` and `windows-latest`, Node
-  from `.nvmrc`/matrix pinned to the DSH-supported line, plus
+- `ci.yml` — on push and PR: `npm test` (no browser, no network) on `ubuntu-latest` and
+  `windows-latest`, Node pinned to the DSH-supported line, plus
   `node scripts/vendor.mjs --check` on Linux only (it needs network for `ls-remote`).
+- `ci-browser.yml` — separate, nightly and manual: `TASTE_BROWSER_TESTS=1 npm test` on
+  `ubuntu-latest` with a generous timeout, so browser flakiness never blocks the main
+  signal.
 - `upstream-sync.yml` — daily and manual: run `vendor.mjs --check`; on drift, re-vendor,
   bump the patch version in `package.json`, commit to a branch, and open a PR whose body
   names the new upstream commit and the changed directories. No auto-merge.
