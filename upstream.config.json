@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "sources": [
+    {
+      "id": "taste-skill",
+      "repo": "Leonxlnx/taste-skill",
+      "ref": "main",
+      "skillsDir": "skills",
+      "primary": "taste-skill",
+      "homepage": "https://github.com/Leonxlnx/taste-skill",
+      "license": "MIT"
+    }
+  ],
+  "skip": {}
+}
