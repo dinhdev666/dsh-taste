@@ -8,10 +8,11 @@
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
-  "files": ["LICENSE", "NOTICE.md", "README.md", "cordis.patch.yml", "lib", "skills", "upstream.lock.json"],
+  "files": ["LICENSE", "NOTICE.md", "README.md", "cordis.patch.yml", "lib", "locale/*.json", "skills", "upstream.lock.json"],
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
   "scripts": {
     "vendor": "node scripts/vendor.mjs",

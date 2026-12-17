@@ -124,6 +124,19 @@ Override the bundle row in the profile's `cordis.patch.yml`:
 
 The plugin installs none of these and needs no API keys.
 
+## Languages
+
+`locale/*.json` carries the Plugin Manager title and description. It ships the
+eight languages DSH itself provides — `de`, `en`, `es`, `fr`, `ja`, `pt`, `ru`,
+`zh` — plus `vi`. Plugin Manager resolves a language through its prefix chain
+(`vi-VN` → `vi` → `en`), so a language without a file falls back to English
+rather than failing.
+
+When the plugin gains a user-visible capability, update every file: `npm test`
+asserts that each locale carries the same `meta` keys as `locale/en.json`, that
+every DSH language is present, and that no file declares a `meta.detail`
+document that does not ship.
+
 ## Upstream sync
 
 [`.github/workflows/upstream-sync.yml`](.github/workflows/upstream-sync.yml) runs
