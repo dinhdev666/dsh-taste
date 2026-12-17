@@ -3,8 +3,9 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 > **Historical record.** This plan was executed as written on 2026-12-16. Its
-> snippets keep the values used then, including `"version": "0.1.0"`; the package
-> now carries `2.5.1` (see the README's versioning section), and the project has
+> snippets keep the values used then, including `"version": "0.1.0"` and the
+> `dsh-taste contributors` author; the package now carries `2.5.1` and names its
+> author (see the README's versioning and license sections), and the project has
 > since grown a first-party `features/` tree.
 
 **Goal:** Ship **DSH Taste** (`dsh-taste`), a zero-dependency DeepSeek Harness plugin that serves the vendored `taste-skill` agent skill and exposes upstream's scripts as agent tools and slash commands.
@@ -62,7 +63,7 @@
   "version": "0.1.0",
   "description": "DeepSeek Harness native plugin for taste-skill: the skill ships inside the package, upstream's scripts become tools, and it re-packages itself from upstream.",
   "license": "MIT",
-  "author": "dsh-taste contributors",
+  "author": "Phạm Văn Định",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -104,7 +105,7 @@ skills/** -text
 refers/** -text
 ```
 
-`LICENSE`: MIT text, `Copyright (c) 2026 dsh-taste contributors`.
+`LICENSE`: MIT text, `Copyright (c) 2026 Phạm Văn Định`.
 
 `.gitignore`: keep the existing content and add `node_modules/`, `.taste-skill/`, `.vendor-tmp/`.
 
