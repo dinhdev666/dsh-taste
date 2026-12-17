@@ -88,7 +88,17 @@ node scripts/check-commit-messages.mjs --rev HEAD           # just the tip
 It fails on a bad type, an uppercase scope, a trailing period, a subject longer
 than 72 characters, a non-imperative subject, or a `!` without a
 `BREAKING CHANGE:` footer. Body lines longer than 72 characters are warnings.
-Host merge commits and the forge's `Revert "…"` messages are skipped.
+
+Every commit counts, merge commits included: the forge's
+`Merge pull request #n from …` and `Revert "…"` messages are rejected, so write
+them properly. Merge with a conventional subject and keep the forge's line in
+the body, which preserves the pull request link:
+
+```bash
+gh pr merge <n> --merge \
+  --subject "feat: ship DSH Taste 2.5.1" \
+  --body "Merge pull request #<n> from <owner>/<branch>"
+```
 
 ## Where work goes
 

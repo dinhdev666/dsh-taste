@@ -53,11 +53,20 @@ test('a breaking marker requires the footer', () => {
   assert.deepEqual(errors('feat!: drop the v1 format\n\nBREAKING CHANGE: v1 is gone.'), [])
 })
 
-test('merge and generated revert commits are skipped', () => {
-  assert.deepEqual(errors('Merge pull request #12 from owner/branch'), [])
-  assert.deepEqual(errors('Merge branch \'main\' into feature'), [])
-  assert.deepEqual(errors('Revert "feat: add token refresh"'), [])
-  assert.equal(validateMessage('Merge pull request #12 from owner/branch').skipped, true)
+test('forge-generated messages are rejected, not skipped', () => {
+  assert.match(errors('Merge pull request #12 from owner/branch')[0], /format/)
+  assert.match(errors("Merge branch 'main' into feature")[0], /format/)
+  assert.match(errors('Revert "feat: add token refresh"')[0], /format/)
+  // No "skipped" escape hatch: the review of this standard lives on every commit.
+  assert.equal(Object.hasOwn(validateMessage('Merge pull request #12 from owner/branch'), 'skipped'), false)
+})
+
+test('a merge commit with a conventional subject is accepted', () => {
+  assert.deepEqual(errors([
+    'feat: ship DSH Taste 2.5.1 (taste-skill port, locale metadata, CI)',
+    '',
+    'Merge pull request #1 from owner/branch',
+  ].join('\n')), [])
 })
 
 test('a long body line is a warning, not a failure', () => {

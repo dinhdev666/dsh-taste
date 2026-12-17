@@ -5,9 +5,9 @@
  *   node scripts/check-commit-messages.mjs --range <base>..<head>
  *   node scripts/check-commit-messages.mjs --rev <rev>
  *
- * Errors fail the run; body-wrap warnings are printed and ignored. Merge
- * commits are skipped (they are the host's text, not ours), and so are the
- * `Revert "…"` messages the forge generates.
+ * Errors fail the run; body-wrap warnings are printed and ignored. Every commit
+ * counts, including merge commits and the messages the forge generates: those
+ * are rewritten by the merge, not excused by it.
  *
  * This is a script rather than a marketplace action on purpose: the project has
  * no runtime or CI dependencies, and the rules are ours, so the check lives
@@ -42,22 +42,19 @@ const NON_IMPERATIVE = new Set([
  * Validate one commit message.
  *
  * @param {string} message - the full commit message
- * @returns {{ errors: string[], warnings: string[], skipped: boolean }}
+ * @returns {{ errors: string[], warnings: string[] }}
  */
 export function validateMessage(message) {
   const lines = String(message ?? '').replace(/\r\n/g, '\n').split('\n')
   const header = (lines[0] ?? '').trim()
-  if (header === '') return { errors: ['commit message is empty'], warnings: [], skipped: false }
-  if (header.startsWith('Merge ') || header.startsWith('Revert "')) {
-    return { errors: [], warnings: [], skipped: true }
-  }
+  if (header === '') return { errors: ['commit message is empty'], warnings: [] }
 
   const errors = []
   const warnings = []
   const match = HEADER.exec(header)
   if (match === null) {
     errors.push(`commit header format must be "<type>(<scope>): <subject>", with a type from CONTRIBUTING.md; got "${header}"`)
-    return { errors, warnings, skipped: false }
+    return { errors, warnings }
   }
 
   const { type, scope, bang, subject } = match.groups
@@ -83,12 +80,12 @@ export function validateMessage(message) {
       warnings.push(`body line is ${line.length} characters; CONTRIBUTING.md wraps at ${BODY_LIMIT}`)
     }
   }
-  return { errors, warnings, skipped: false }
+  return { errors, warnings }
 }
 
 const git = (args) => execFileSync('git', args, { encoding: 'utf8' })
 
-const revList = (args) => git(['rev-list', '--no-merges', ...args]).split('\n').filter((sha) => sha !== '')
+const revList = (args) => git(['rev-list', ...args]).split('\n').filter((sha) => sha !== '')
 const messageOf = (sha) => git(['log', '-1', '--format=%B', sha])
 
 /**
@@ -110,9 +107,8 @@ export function checkRange(revArgs) {
   for (const sha of shas) {
     const message = messageOf(sha)
     const header = message.split('\n')[0].trim()
-    const { errors, warnings, skipped } = validateMessage(message)
+    const { errors, warnings } = validateMessage(message)
     for (const warning of warnings) console.error(`${sha.slice(0, 7)}: warning: ${warning}`)
-    if (skipped) continue
     if (errors.length === 0) continue
     failed += 1
     console.error(`${sha.slice(0, 7)}: ${header}`)
