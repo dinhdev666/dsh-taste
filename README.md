@@ -1,6 +1,6 @@
-# dsh-taste
+# DSH Taste
 
-A native **DeepSeek Harness** plugin for the
+**DSH Taste** is a native **DeepSeek Harness** plugin for the
 [`taste-skill`](https://github.com/Leonxlnx/taste-skill) agent skill.
 
 Upstream is a plain skill repository: to use it you clone it, symlink it into a

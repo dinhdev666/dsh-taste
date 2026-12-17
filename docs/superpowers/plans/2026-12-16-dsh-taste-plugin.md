@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Ship `dsh-taste`, a zero-dependency DeepSeek Harness plugin that serves the vendored `taste-skill` agent skill and exposes upstream's scripts as agent tools and slash commands.
+**Goal:** Ship **DSH Taste** (`dsh-taste`), a zero-dependency DeepSeek Harness plugin that serves the vendored `taste-skill` agent skill and exposes upstream's scripts as agent tools and slash commands.
 
 **Architecture:** Upstream's skill tree is vendored byte-identically into `skills/` by a pinned pipeline (`scripts/vendor.mjs`) that also generates `skills/taste.manifest.json` (runtime data source) and `upstream.lock.json` (drift detection). A skill provider serves `SKILL.md` from that tree, adapting the `<skill>` token at serve time. One subprocess runner over `ctx.subprocess` backs seven tools and two commands.
 
@@ -15,7 +15,7 @@
 - ESM only: `"type": "module"`, `export function apply`. No CommonJS, no build step.
 - **Zero third-party runtime dependencies.** Only `node:` builtins and the five `@deepseek-ai/*` peer packages, which resolve from the DSH installation.
 - Peer dependencies and version gate exactly: `@deepseek-ai/cordis` `^4.2.0`; `@deepseek-ai/dsh-skill`, `dsh-tools`, `dsh-commands`, `dsh-subprocess` `^0.3.0-rc.2`; `engines.dsh` `^0.3.0-rc.2`.
-- Plugin name `dsh-taste`; bundle patch `./cordis.patch.yml` via `dsh.bundle.patch`.
+- Package and plugin identity `dsh-taste`; display name **DSH Taste** in prose, tool output and locale metadata. Bundle patch `./cordis.patch.yml` via `dsh.bundle.patch`.
 - `skills/` is **generated**. Never hand-edit anything under it; the vendor pipeline owns it.
 - All repository content is written in English (AGENTS.md).
 - Never use a shell: every subprocess is an `argv` array.

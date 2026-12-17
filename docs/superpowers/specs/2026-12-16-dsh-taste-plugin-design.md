@@ -1,4 +1,4 @@
-# dsh-taste — design
+# DSH Taste — design
 
 **Status:** approved approach, awaiting design approval
 **Date:** 2026-12-16

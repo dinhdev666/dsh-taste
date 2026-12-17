@@ -2,7 +2,7 @@
 
 ## Project
 
-`dsh-taste` — a DeepSeek Harness (DSH) workspace.
+**DSH Taste** (`dsh-taste`) — a DeepSeek Harness (DSH) plugin workspace.
 
 ## Language Policy
 
