@@ -1,0 +1,62 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { splitArgs, parseFlags, buildCommands, resultKind } from '../lib/commands.js'
+
+const tool = (name, value) => ({
+  name,
+  execute: async () => value,
+  output: { render: () => [{ type: 'text', text: 'rendered' }] },
+})
+
+const tools = [
+  tool('taste_gate', { ok: true, state: 'FAIL', exitCode: 1 }),
+  tool('taste_copy_lint', { ok: false, state: 'USAGE', exitCode: 2 }),
+]
+
+const commands = () => buildCommands({ tools })
+const invocation = (rawInput) => ({ rawInput, signal: undefined, agent: undefined })
+
+test('splitArgs keeps Windows paths and joins quoted runs', () => {
+  assert.deepEqual(splitArgs('"C:\\my work\\index.html" --json'), ['C:\\my work\\index.html', '--json'])
+  assert.deepEqual(splitArgs('a "b c" d'), ['a', 'b c', 'd'])
+  assert.deepEqual(splitArgs('  '), [])
+})
+
+test('parseFlags handles --flag, --flag=value, --key value and passthrough', () => {
+  assert.deepEqual(
+    parseFlags(['--json', '--kind', 'place', '--out=x y'], ['json'], ['kind', 'out']).flags,
+    { json: true, kind: 'place', out: 'x y' },
+  )
+  assert.throws(() => parseFlags(['--out'], [], ['out']), /--out/)
+  assert.deepEqual(parseFlags(['--mystery', 'v', 'page.html'], [], []).rest, ['--mystery', 'v', 'page.html'])
+})
+
+test('both commands are registered with a hint', () => {
+  const built = commands()
+  assert.deepEqual(built.map((c) => c.name), ['taste-gate', 'taste-lint'])
+  for (const command of built) {
+    assert.equal(typeof command.description, 'string')
+    assert.equal(typeof command.input.hint, 'string')
+    assert.equal(command.input.hint.length > 0, true)
+  }
+})
+
+test('/taste-gate reports findings as success, /taste-lint reports usage as error', async () => {
+  const [gate, lint] = commands()
+  assert.deepEqual(await gate.handler(invocation('index.html')), { kind: 'success', text: 'rendered' })
+  assert.deepEqual(await lint.handler(invocation('index.html')), { kind: 'error', text: 'rendered' })
+})
+
+test('a missing required argument renders usage as an error', async () => {
+  const [gate] = commands()
+  const result = await gate.handler(invocation('   '))
+  assert.equal(result.kind, 'error')
+  assert.match(result.text, /taste-gate/)
+})
+
+test('resultKind maps the exit vocabulary', () => {
+  assert.equal(resultKind({ ok: true, state: 'FINDINGS', exitCode: 1 }), 'success')
+  assert.equal(resultKind({ ok: true, state: 'SETUP', exitCode: 3 }), 'success')
+  assert.equal(resultKind({ ok: false, state: 'USAGE', exitCode: 2 }), 'error')
+  assert.equal(resultKind({ ok: false, state: 'TIMED_OUT' }), 'error')
+})
