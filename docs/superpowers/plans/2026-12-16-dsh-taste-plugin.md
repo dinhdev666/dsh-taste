@@ -2,6 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Historical record.** This plan was executed as written on 2026-12-16. Its
+> snippets keep the values used then, including `"version": "0.1.0"`; the package
+> now carries `2.5.1` (see the README's versioning section), and the project has
+> since grown a first-party `features/` tree.
+
 **Goal:** Ship **DSH Taste** (`dsh-taste`), a zero-dependency DeepSeek Harness plugin that serves the vendored `taste-skill` agent skill and exposes upstream's scripts as agent tools and slash commands.
 
 **Architecture:** Upstream's skill tree is vendored byte-identically into `skills/` by a pinned pipeline (`scripts/vendor.mjs`) that also generates `skills/taste.manifest.json` (runtime data source) and `upstream.lock.json` (drift detection). A skill provider serves `SKILL.md` from that tree, adapting the `<skill>` token at serve time. One subprocess runner over `ctx.subprocess` backs seven tools and two commands.

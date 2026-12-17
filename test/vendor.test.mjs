@@ -62,3 +62,9 @@ test('the generated manifest matches the vendored tree on disk', async () => {
   assert.equal(locked.treeHash, skill.treeHash)
   assert.match(lock.sources[0].commit, /^[0-9a-f]{40}$/)
 })
+
+test('the manifest records the package version', async () => {
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  const manifest = JSON.parse(await readFile(new URL('../skills/taste.manifest.json', import.meta.url), 'utf8'))
+  assert.equal(manifest.pluginVersion, pkg.version)
+})

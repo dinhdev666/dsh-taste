@@ -212,7 +212,7 @@ dsh-taste/
 ```json
 {
   "name": "dsh-taste",
-  "version": "0.1.0",
+  "version": "2.5.1",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -300,6 +300,12 @@ drift at all. The immutable identity is the commit recorded in `upstream.lock.js
 the vendored bytes match that commit exactly. Version strings are never hardcoded:
 `README.md` and `NOTICE.md` name the pinned commit, and `taste_status` reports the commit
 together with the version upstream states in its own frontmatter.
+
+**Versioning.** The package version names the upstream release being vendored — `2.5.1`
+is the `tasteskill 2.5.1` tree in `skills/`. `pluginVersion` is copied from
+`package.json` at vendor time, and a test asserts the generated manifest still agrees
+with the package, so a version bump without a re-vendor fails the suite instead of
+shipping a manifest that contradicts the package.
 
 ### Serving the skill — `lib/provider.js`
 

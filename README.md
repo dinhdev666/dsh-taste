@@ -182,6 +182,15 @@ node scripts/vendor.mjs          # re-vendor
 node scripts/vendor.mjs --check  # compare only; exit 1 on drift
 ```
 
+### Versioning
+
+The package version names the upstream release the plugin vendors: `2.5.1` is the
+`tasteskill 2.5.1` tree in `skills/`. The daily sync bumps the patch, so a
+re-vendor stays ordered above the release it refreshed; a new upstream minor is
+set deliberately by hand. `npm test` asserts the generated manifest's
+`pluginVersion` equals `package.json`, so bumping one without re-vendoring fails
+the suite instead of shipping a manifest that disagrees with the package.
+
 `upstream.config.json` declares the repository and ref; the immutable identity is
 the commit in `upstream.lock.json`. The clone disables every line-ending
 conversion and the copied tree is rejected if any text file contains a CR byte,

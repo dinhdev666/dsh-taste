@@ -1,6 +1,6 @@
 {
   "name": "dsh-taste",
-  "version": "0.1.0",
+  "version": "2.5.1",
   "description": "DeepSeek Harness native plugin for taste-skill: the skill ships inside the package, upstream's scripts become tools, and it re-packages itself from upstream.",
   "license": "MIT",
   "author": "dsh-taste contributors",
