@@ -23,6 +23,14 @@ directory token, the file index, the Claude-Code hook block — is applied at
 serve time in `lib/provider.js`, so the vendored bytes stay identical to
 upstream.
 
+## First-party content
+
+Everything outside `skills/` — `lib/`, `features/`, `locale/`, `scripts/`,
+`test/`, and the documentation — is this project's own work under the MIT
+license below. Upstream's skill is one capability of DSH Taste; `features/` is
+where this project's own capabilities will live, and the vendoring pipeline
+never reads it.
+
 ## This project
 
 MIT, see [LICENSE](LICENSE). Copyright (c) 2026 dsh-taste contributors.

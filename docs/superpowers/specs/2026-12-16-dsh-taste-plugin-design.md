@@ -1,15 +1,19 @@
 # DSH Taste — design
 
-**Status:** approved approach, awaiting design approval
+**Status:** approved and implemented; revised for the first-party extension model
 **Date:** 2026-12-16
-**Revision:** 2 — decisions taken after the builder check are folded in
+**Revision:** 3 — records the extension model (2026-12-17): DSH Taste is not only a port
 **Repo:** `D:\DevSpace\dsh-taste`
 **Upstream:** [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT). The copy under `refers/taste-skill` states version 2.5.1; the pinned commit is what actually identifies the vendored content.
 **Reference port:** `refers/dsh-taste` v0.3.5 (architecture model; its script wiring is known-broken, see Constraints)
 
 ## Intent
 
-Ship `taste-skill` as a native DeepSeek Harness plugin named **DSH Taste**.
+Ship **DSH Taste** as a native DeepSeek Harness plugin: the home for this
+project's design capability, of which the upstream `taste-skill` port is the
+first shipped part. First-party features and skills live in `features/` beside
+the vendored tree, so the plugin grows past a pure port without ever touching
+upstream's bytes.
 
 Upstream is a plain agent-skill repository: to use it you clone it, symlink it into a
 host's skill directory, and hope the host substitutes the skill directory into 41
@@ -34,6 +38,8 @@ instead of asserting quality in prose.
 - The skill is discoverable and loadable from the installed package, with its
   `references/`, `library/`, `scripts/`, and `assets/` readable at their real paths.
 - Every upstream script is runnable through a tool, with no shell layer.
+- First-party features and skills have a home the vendoring pipeline never
+  reads, writes or hashes, so adding one cannot destabilise the port.
 - The vendored tree is byte-identical to upstream, so drift detection is exact.
 - Windows and Linux produce the same vendored bytes and the same `treeHash`.
 - Zero third-party runtime dependencies: Node built-ins and DSH packages only.
@@ -132,6 +138,36 @@ rather than one tool per script, because upstream's scripts have mode-style CLIs
 (`start` 4 modes, `effects` 7, `moments` 6, `icons` 6, `photos` 5, `gate` 4) that would
 otherwise need ~40 typed parameters and would drift on every upstream release.
 
+## Extension model
+
+DSH Taste is not only a port. Three trees, three owners:
+
+| Tree | Owner | Rule |
+| --- | --- | --- |
+| `skills/` | upstream, through `scripts/vendor.mjs` | Generated. Never hand-edited. `treeHash` is verified byte-for-byte against upstream; `--check` reports any divergence as drift and the next sync rewrites the whole directory. |
+| `features/` | this project | First-party features and skills, one directory each, with their own tests. The vendor pipeline never reads, writes or hashes it. |
+| `lib/` | this project | The plugin surface that exposes either tree: provider, tools, commands, runner, config. |
+
+Why the split: a first-party file placed in `skills/` fails CI immediately and is
+deleted by the next re-vendor, so the two kinds of content cannot share a
+directory. Anything this project writes belongs in `features/` and is wired from
+`lib/`.
+
+A first-party feature, when it lands, must:
+
+- live entirely under `features/<name>/` and be imported by `lib/` — never from
+  `skills/`;
+- keep its own `node --test` coverage, offline by default;
+- be described in `README.md` and, when user-visible, in every `locale/*.json`;
+- be added to `package.json`'s `files` list, because npm packs only what that
+  list names;
+- never take the vendored skill's name (`cfg.skillName`, `dsh-taste` by default)
+  in the skill catalog.
+
+The provider serves the vendored skill only today. Registering first-party
+skills is a future change to `lib/provider.js`; the split above is what keeps
+that change small and non-destructive.
+
 ## Design
 
 ### Repository layout
@@ -156,6 +192,8 @@ dsh-taste/
     tools.js       # defineTool definitions + shared script runner
     commands.js    # /taste-gate, /taste-lint
     exec.js        # subprocess runner over ctx.subprocess
+  features/                     # first-party features and skills (hand-written)
+    README.md                   # the contract a feature must meet
   scripts/vendor.mjs            # the vendoring pipeline (--check mode)
   upstream.config.json          # upstream source declaration
   upstream.lock.json            # generated: pinned commit + treeHashes

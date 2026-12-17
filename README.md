@@ -1,11 +1,16 @@
 # DSH Taste
 
-**DSH Taste** is a native **DeepSeek Harness** plugin for the
-[`taste-skill`](https://github.com/Leonxlnx/taste-skill) agent skill.
+**DSH Taste** is a native **DeepSeek Harness** plugin for building pages the
+[`taste-skill`](https://github.com/Leonxlnx/taste-skill) way. The upstream skill
+is its first capability, not its boundary: the features and skills this project
+writes for itself live under `features/`, beside the vendored tree rather than
+inside it.
 
-Upstream is a plain skill repository: to use it you clone it, symlink it into a
-host's skill directory, and rely on the host substituting the skill directory
-into the 41 `<skill>` placeholders in its documents. This plugin removes that:
+The port half is upstream's: a byte-for-byte copy of the skill, vendored by a
+pinned pipeline. Upstream is a plain skill repository — to use it you clone it,
+symlink it into a host's skill directory, and rely on the host substituting the
+skill directory into the 41 `<skill>` placeholders in its documents. This plugin
+removes that:
 
 1. **The skill ships inside the package.** A skill provider registers in the DSH
    process and serves upstream's `SKILL.md` from the installed package, with
@@ -19,6 +24,28 @@ into the 41 `<skill>` placeholders in its documents. This plugin removes that:
 
 Zero third-party runtime dependencies: Node built-ins and the packages the
 harness already installs, nothing else.
+
+## Project layout
+
+| Path | Owner | What it is |
+| --- | --- | --- |
+| `lib/` | this project | Plugin surface: wiring, skill provider, script runner, tools, commands, config |
+| `features/` | this project | First-party features and skills, one directory each |
+| `locale/` | this project | Plugin Manager display metadata, one file per language |
+| `skills/` | upstream | Generated vendored tree — never hand-edited |
+| `scripts/vendor.mjs` | this project | Re-vendors `skills/` and detects drift |
+| `test/` | this project | `node --test`, no dependencies, no network by default |
+
+The two trees are deliberately separate. `vendor.mjs` rewrites `skills/` whole
+and `--check` treats any divergence from upstream as drift, so a first-party
+file placed there fails CI and is deleted by the next sync. New capability goes
+under `features/`, is wired from `lib/`, and carries its own test — see
+[`features/README.md`](features/README.md) for the contract.
+
+## Status
+
+The taste-skill port is complete and verified. No first-party feature or skill
+ships yet; this repository reserves the boundary before the first one lands.
 
 ## Install
 

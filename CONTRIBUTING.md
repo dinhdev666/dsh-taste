@@ -74,6 +74,21 @@ refactor!: drop support for the v1 config format
 BREAKING CHANGE: `config.json` must use the v2 schema; `legacyKey` was removed.
 ```
 
+## Where work goes
+
+- `lib/` — the plugin surface: wiring, the skill provider, the script runner,
+  tools, commands, configuration.
+- `features/` — first-party features and skills, one directory each. DSH Taste is
+  not only a port of upstream; this is where it grows. See
+  [`features/README.md`](features/README.md).
+- `skills/` — generated from upstream by `scripts/vendor.mjs`. Do not edit it by
+  hand; a divergence fails `node scripts/vendor.mjs --check`.
+- `locale/` — display metadata. Update every file when a change is user-visible.
+
+Run `npm test` before opening a pull request; the suite is offline and
+dependency-free by default, and `TASTE_BROWSER_TESTS=1 npm test` adds the
+headless-browser check.
+
 ## Workflow
 
 1. Create a branch from `main`.

@@ -23,11 +23,19 @@
 | Path        | Purpose                                            |
 | ----------- | -------------------------------------------------- |
 | `refers/`   | Local reference material. Ignored by Git.          |
+| `lib/`      | Plugin surface: wiring, provider, runner, tools, commands, config. |
+| `features/` | First-party features and skills. One directory per feature. |
 | `locale/`   | Plugin Manager display metadata, one file per language. |
+| `skills/`   | Generated vendored upstream tree. Never hand-edited. |
 | `AGENTS.md` | Instructions for AI agents working in this repo.   |
 
 ## Conventions
 
 - Commit messages follow the specification in [CONTRIBUTING.md](CONTRIBUTING.md).
 - Keep `refers/` untracked; never commit its contents.
+- `skills/` is written by `scripts/vendor.mjs` only. Never hand-edit it: a
+  divergence fails `node scripts/vendor.mjs --check` and is overwritten by the
+  next re-vendor.
+- New capability goes under `features/` and is wired from `lib/`; see
+  [`features/README.md`](features/README.md) for the contract.
 - Prefer small, focused changes with a single purpose per commit.
