@@ -33,4 +33,4 @@ never reads it.
 
 ## This project
 
-MIT, see [LICENSE](LICENSE). Copyright (c) 2026 dsh-taste contributors.
+MIT, see [LICENSE](LICENSE). Copyright (c) 2026 Phạm Văn Định.

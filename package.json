@@ -14,7 +14,7 @@
     "anti-slop"
   ],
   "license": "MIT",
-  "author": "dsh-taste contributors",
+  "author": "Phạm Văn Định",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {

@@ -207,6 +207,12 @@ node scripts/check-commit-messages.mjs --range main..HEAD   # commit standard
 
 `skills/` is generated — see [NOTICE.md](NOTICE.md).
 
-## License
+## License and attribution
 
-MIT for this project. The vendored skill is MIT, copyright Leonxlnx.
+MIT. Copyright (c) 2026 Phạm Văn Định.
+
+This project is independent of, and not affiliated with,
+[Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill). The skill text
+bundled under `skills/` is vendored from that repository (MIT), copyright
+Leonxlnx (Leon Lin) and contributors, and stays under that license; the upstream
+text is copied to `skills/UPSTREAM-LICENSE.txt` on every re-vendor.
