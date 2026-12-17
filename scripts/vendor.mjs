@@ -269,6 +269,92 @@ export async function buildEntries(sourceSkillsDir, source, skip = {}) {
 const readJson = async (path) => JSON.parse(await readFile(path, 'utf8'))
 
 /**
+ * Compare what the manifest records with what is on disk and what upstream
+ * records. Offline: no clone, no network.
+ *
+ * @param {{ skillsDir?: string, manifestPath?: string, lockPath?: string, liveDirs?: string[] }} [options]
+ * @returns {Promise<string[]>} one line per drift, empty when clean
+ */
+export async function checkDrift(options = {}) {
+  const skillsDir = options.skillsDir ?? SKILLS_DIR
+  const manifestPath = options.manifestPath ?? MANIFEST_PATH
+  const lockPath = options.lockPath ?? LOCK_PATH
+
+  let manifest
+  try {
+    manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+  } catch (error) {
+    return [`skills/taste.manifest.json is missing or unreadable: ${error.message}`]
+  }
+  if (!Array.isArray(manifest.skills)) return ['skills/taste.manifest.json has no skills array']
+
+  const drift = []
+  const recorded = new Set()
+  for (const skill of manifest.skills) {
+    recorded.add(skill.dir)
+    const dir = join(skillsDir, skill.dir)
+    if ((await stat(dir).catch(() => null))?.isDirectory() !== true) {
+      drift.push(`${skill.dir}: recorded in the manifest but missing on disk`)
+      continue
+    }
+    const hash = treeHashOf(await walkFiles(dir))
+    if (hash !== skill.treeHash) drift.push(`${skill.dir}: treeHash ${hash} does not match the manifest`)
+  }
+
+  let lock = null
+  try {
+    lock = JSON.parse(await readFile(lockPath, 'utf8'))
+  } catch (error) {
+    drift.push(`upstream.lock.json is missing or unreadable: ${error.message}`)
+  }
+  const skippedDirs = new Set((lock?.skipped ?? []).map((entry) => entry.dir))
+  for (const dir of lock?.upstreamDirs ?? []) {
+    if (!recorded.has(dir) && !skippedDirs.has(dir)) {
+      drift.push(`${dir}: recorded upstream but absent from the manifest`)
+    }
+  }
+  for (const skill of lock?.skills ?? []) {
+    if (!recorded.has(skill.dir)) drift.push(`${skill.dir}: recorded in upstream.lock.json but absent from the manifest`)
+  }
+
+  const live = options.liveDirs
+    ?? (await readdir(skillsDir, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name)
+  for (const dir of live) {
+    if (!recorded.has(dir)) drift.push(`${dir}: present in skills/ but not in the manifest`)
+  }
+  return drift
+}
+
+/**
+ * `--check`: resolve the configured refs over the network and compare them and
+ * the vendored tree against the lock without cloning anything.
+ *
+ * @returns {Promise<number>} exit code, 1 when there is drift
+ */
+async function runCheck() {
+  const config = await readJson(CONFIG_PATH)
+  const lock = await readJson(LOCK_PATH).catch(() => null)
+  const drift = []
+  for (const source of config.sources ?? []) {
+    let commit
+    try {
+      commit = resolveCommit(source)
+    } catch (error) {
+      drift.push(`${source.id}: cannot resolve ${source.ref}: ${error.message}`)
+      continue
+    }
+    const locked = (lock?.sources ?? []).find((entry) => entry.id === source.id)
+    if (locked !== undefined && locked.commit !== commit) {
+      drift.push(`${source.id}: upstream ${source.ref} is ${commit}, the lock records ${locked.commit}`)
+    }
+  }
+  drift.push(...await checkDrift())
+  for (const line of drift) console.error(`drift: ${line}`)
+  console.log(drift.length === 0 ? 'no drift' : `${drift.length} drift(s) found`)
+  return drift.length === 0 ? 0 : 1
+}
+
+/**
  * Run the pipeline.
  *
  * @param {string[]} argv
@@ -276,8 +362,7 @@ const readJson = async (path) => JSON.parse(await readFile(path, 'utf8'))
  */
 export async function main(argv = process.argv.slice(2)) {
   if (argv.includes('--check')) {
-    console.error('dsh-taste: vendor --check is not implemented yet')
-    return 1
+    return runCheck()
   }
   const config = await readJson(CONFIG_PATH)
   const pkg = await readJson(join(ROOT, 'package.json'))
