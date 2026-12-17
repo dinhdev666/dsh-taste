@@ -202,6 +202,7 @@ so the same bytes and the same `treeHash` come out on Windows and Linux.
 npm test                         # node --test, no dependencies, no network
 TASTE_BROWSER_TESTS=1 npm test   # adds the headless-Chrome test (slow, needs Chrome)
 node scripts/vendor.mjs --check  # vendored tree vs lock (needs network)
+node scripts/check-commit-messages.mjs --range main..HEAD   # commit standard
 ```
 
 `skills/` is generated — see [NOTICE.md](NOTICE.md).

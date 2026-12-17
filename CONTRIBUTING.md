@@ -74,6 +74,22 @@ refactor!: drop support for the v1 config format
 BREAKING CHANGE: `config.json` must use the v2 schema; `legacyKey` was removed.
 ```
 
+### Enforcement
+
+[`.github/workflows/commit-messages.yml`](.github/workflows/commit-messages.yml)
+checks every commit in a push or pull request against this standard with
+`scripts/check-commit-messages.mjs`. Run the same check locally before pushing:
+
+```bash
+node scripts/check-commit-messages.mjs --range main..HEAD   # the whole branch
+node scripts/check-commit-messages.mjs --rev HEAD           # just the tip
+```
+
+It fails on a bad type, an uppercase scope, a trailing period, a subject longer
+than 72 characters, a non-imperative subject, or a `!` without a
+`BREAKING CHANGE:` footer. Body lines longer than 72 characters are warnings.
+Host merge commits and the forge's `Revert "…"` messages are skipped.
+
 ## Where work goes
 
 - `lib/` — the plugin surface: wiring, the skill provider, the script runner,
