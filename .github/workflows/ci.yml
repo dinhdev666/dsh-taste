@@ -1,0 +1,25 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # No install step: the plugin has no dependencies and the tests import
+      # nothing outside this repository.
+      - run: npm test
+      # Needs the network for `git ls-remote`, so it runs once, on Linux.
+      - if: runner.os == 'Linux'
+        run: node scripts/vendor.mjs --check

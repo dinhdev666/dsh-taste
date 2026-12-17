@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "sources": [
+    {
+      "id": "taste-skill",
+      "repo": "Leonxlnx/taste-skill",
+      "ref": "main",
+      "commit": "952435f63acece7d2fcb4b4d3c1786c1c43603e0"
+    }
+  ],
+  "upstreamDirs": [
+    "taste-skill"
+  ],
+  "skipped": [],
+  "skills": [
+    {
+      "dir": "taste-skill",
+      "name": "design-taste-frontend",
+      "files": 1631,
+      "treeHash": "7c3e6f1867f67428895d9394376a5885b8ee5b405b8fd586dfffc1f54bdd8633"
+    }
+  ]
+}

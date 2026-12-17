@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH Taste",
+    "description": "デザインスキル taste-skill をプラグイン内に同梱します。スキル本文と参照ドキュメントはパッケージから配信され、スクリプトはツール taste_status、taste_start、taste_copy_lint、taste_consistency、taste_gate、taste_shoot、taste_run とコマンド /taste-gate、/taste-lint から実行できます。ワークフローは /dsh-taste で開始します。ブラウザ検査（consistency、gate、shoot、perf）には Chrome、Edge、Chromium が必要です。各スクリプトはセッションの作業ディレクトリで動作し、そこに .taste-skill/ の状態を書き込み、一部はフォント・アイコン・写真のためにネットワークへ接続します。"
+  }
+}

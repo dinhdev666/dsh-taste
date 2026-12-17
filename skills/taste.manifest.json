@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "2.5.1",
+  "generatedAt": "2026-12-17T04:46:29.775Z",
+  "sources": [
+    {
+      "id": "taste-skill",
+      "repo": "Leonxlnx/taste-skill",
+      "ref": "main",
+      "commit": "952435f63acece7d2fcb4b4d3c1786c1c43603e0",
+      "homepage": "https://github.com/Leonxlnx/taste-skill",
+      "license": "MIT"
+    }
+  ],
+  "skipped": [],
+  "skills": [
+    {
+      "dir": "taste-skill",
+      "name": "design-taste-frontend",
+      "description": "tasteskill 2.5.1, the anti-slop frontend skill. Builds professional company websites at the level of figma.com and x.ai: plain copy in a voice of its own, one system, one section per screen, equal edges, real photographs and real product UI (licensed stand-in photographs when the client has none; a product render only when the brief asks for 3D), a hero entrance and one or two dealt moments on every page, shader effects and scenes only on tech, gaming and software pages, quiet micro-interactions, and a checker and finish gate that enforce it in a real browser. Use this whenever you build, design, redesign, restyle, polish or review a landing page, company, product, shop, cafe, hotel, studio, SaaS, AI, developer-tool or game site, as static HTML/CSS or inside an existing React, Next.js, Vue, Svelte, Astro or Tailwind project, or when the user says a page looks generic, templated or \"AI-made\".",
+      "whenToUse": null,
+      "modelInvocable": true,
+      "userInvocable": true,
+      "bodyStart": 2117,
+      "primary": true,
+      "files": 1631,
+      "bytes": 36601022,
+      "treeHash": "7c3e6f1867f67428895d9394376a5885b8ee5b405b8fd586dfffc1f54bdd8633",
+      "references": [
+        "references/backgrounds.md",
+        "references/cards.md",
+        "references/copy-moves.md",
+        "references/copy-registers.md",
+        "references/copy-tells.md",
+        "references/copy-voice.md",
+        "references/copy.md",
+        "references/diagrams.md",
+        "references/effects-creative.md",
+        "references/effects-objects.md",
+        "references/effects-usage.md",
+        "references/gate.md",
+        "references/icons.md",
+        "references/layout-v4.md",
+        "references/moments.md",
+        "references/motion.md",
+        "references/perf.md",
+        "references/photos.md",
+        "references/scenes.md",
+        "references/sections-library.md",
+        "references/sections.md",
+        "references/system.md"
+      ],
+      "scripts": [
+        "scripts/consistency.mjs",
+        "scripts/copy-lint.mjs",
+        "scripts/effects.mjs",
+        "scripts/gate.mjs",
+        "scripts/icons.mjs",
+        "scripts/moments.mjs",
+        "scripts/perf.mjs",
+        "scripts/photos.mjs",
+        "scripts/shoot.mjs",
+        "scripts/start.mjs"
+      ],
+      "source": "taste-skill"
+    }
+  ]
+}

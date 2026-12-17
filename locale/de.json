@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH Taste",
+    "description": "Liefert die Design-Skill taste-skill im Plugin mit: die Skill und ihre Referenzdokumente werden aus dem Paket bereitgestellt, ihre Skripte laufen über die Werkzeuge taste_status, taste_start, taste_copy_lint, taste_consistency, taste_gate, taste_shoot und taste_run sowie die Befehle /taste-gate und /taste-lint. Der Arbeitsablauf startet mit /dsh-taste. Die Browser-Prüfungen (consistency, gate, shoot, perf) brauchen Chrome, Edge oder Chromium; jedes Skript läuft im Arbeitsverzeichnis der Sitzung, legt dort den Zustand .taste-skill/ ab und einige greifen für Schriften, Symbole und Fotos auf das Netzwerk zu."
+  }
+}

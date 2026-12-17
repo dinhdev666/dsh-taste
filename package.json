@@ -1,0 +1,30 @@
+{
+  "name": "dsh-taste",
+  "version": "2.5.1",
+  "description": "DeepSeek Harness native plugin for taste-skill: the skill ships inside the package, upstream's scripts become tools, and it re-packages itself from upstream.",
+  "license": "MIT",
+  "author": "dsh-taste contributors",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": ["LICENSE", "NOTICE.md", "README.md", "cordis.patch.yml", "lib", "locale/*.json", "skills", "upstream.lock.json"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "vendor:check": "node scripts/vendor.mjs --check",
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.2.0",
+    "@deepseek-ai/dsh-commands": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-skill": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-subprocess": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.2"
+  },
+  "engines": { "dsh": "^0.3.0-rc.2" }
+}

@@ -1,0 +1,21 @@
+name: ci-browser
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    # A single consistency run budgets 570 s upstream; a few of them plus setup
+    # need the headroom.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+        env:
+          TASTE_BROWSER_TESTS: '1'

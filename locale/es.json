@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH Taste",
+    "description": "Incluye la skill de diseño taste-skill dentro del plugin: la skill y sus documentos de referencia se sirven desde el paquete, y sus scripts se ejecutan con las herramientas taste_status, taste_start, taste_copy_lint, taste_consistency, taste_gate, taste_shoot y taste_run, además de los comandos /taste-gate y /taste-lint. El flujo empieza con /dsh-taste. Las comprobaciones en navegador (consistency, gate, shoot, perf) necesitan Chrome, Edge o Chromium; cada script se ejecuta en el directorio de trabajo de la sesión, guarda allí el estado .taste-skill/ y algunos acceden a la red para tipografías, iconos y fotografías."
+  }
+}
