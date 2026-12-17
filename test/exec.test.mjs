@@ -61,12 +61,12 @@ const CFG = resolveConfig({}, {})
 const runner = (cfg, options = {}) => createRunner(cfg, seamSpawn, {
   maxStdoutBytes: 8192,
   maxStderrBytes: 2048,
-  skillsDir: options.skillsDir,
+  skillDir: options.skillDir,
 })
 
 test('argv is passed verbatim, including spaces and backslashes', async () => {
   const dir = await skillsFixture()
-  const result = await runner(CFG, { skillsDir: dir }).run({
+  const result = await runner(CFG, { skillDir: dir }).run({
     script: 'scripts/ok.mjs',
     args: ['C:\\my work\\a b.html', '--out', 'x y'],
     cwd: dir,
@@ -79,7 +79,7 @@ test('argv is passed verbatim, including spaces and backslashes', async () => {
 
 test('exit codes map to states and never throw', async () => {
   const dir = await skillsFixture()
-  const r = runner(CFG, { skillsDir: dir })
+  const r = runner(CFG, { skillDir: dir })
   const findings = await r.run({ script: 'scripts/exit1.mjs', cwd: dir })
   assert.equal(findings.exitCode, 1)
   assert.equal(findings.state, 'UNKNOWN')
@@ -91,7 +91,7 @@ test('exit codes map to states and never throw', async () => {
 
 test('oversized output is truncated to the tail rather than throwing', async () => {
   const dir = await skillsFixture()
-  const result = await runner(CFG, { skillsDir: dir }).run({ script: 'scripts/big.mjs', cwd: dir })
+  const result = await runner(CFG, { skillDir: dir }).run({ script: 'scripts/big.mjs', cwd: dir })
   assert.equal(result.truncated, true)
   assert.equal(result.stdout.length, 8192)
   await rm(dir, { recursive: true, force: true })
@@ -99,7 +99,7 @@ test('oversized output is truncated to the tail rather than throwing', async () 
 
 test('a deadline terminates the child and is not a script conclusion', async () => {
   const dir = await skillsFixture()
-  const result = await runner(CFG, { skillsDir: dir }).run({ script: 'scripts/sleep.mjs', cwd: dir, timeoutMs: 500 })
+  const result = await runner(CFG, { skillDir: dir }).run({ script: 'scripts/sleep.mjs', cwd: dir, timeoutMs: 500 })
   assert.equal(result.timedOut, true)
   assert.equal(result.ok, false)
   assert.equal(result.state, 'TIMED_OUT')
@@ -109,7 +109,7 @@ test('a deadline terminates the child and is not a script conclusion', async () 
 test('a missing interpreter is reported, not thrown', async () => {
   const dir = await skillsFixture()
   const cfg = resolveConfig({ nodePath: join(dir, 'no-such-node') }, {})
-  const result = await runner(cfg, { skillsDir: dir }).run({ script: 'scripts/ok.mjs', cwd: dir })
+  const result = await runner(cfg, { skillDir: dir }).run({ script: 'scripts/ok.mjs', cwd: dir })
   assert.equal(result.ok, false)
   assert.equal(result.spawnFailed, true)
   assert.match(result.stderr, /no-such-node/)
