@@ -5,7 +5,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TYPES, validateMessage } from '../scripts/check-commit-messages.mjs'
+import { TYPES, resolveRange, validateMessage } from '../scripts/check-commit-messages.mjs'
 
 const errors = (message) => validateMessage(message).errors
 const warnings = (message) => validateMessage(message).warnings
@@ -103,6 +103,38 @@ test('the CLI exits 1 on a bad commit in the range and 0 when clean', async () =
 
   const single = spawnSync(process.execPath, [script, '--rev', 'HEAD'], { cwd: dir, encoding: 'utf8' })
   assert.equal(single.status, 1)
+
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('the range adapts to a new branch and to a rewritten history', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'taste-range-'))
+  const run = (args) => execFileSync('git', [
+    '-c', 'user.name=test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args,
+  ], { cwd: dir, encoding: 'utf8' }).trim()
+
+  run(['init', '-q', '-b', 'main'])
+  await writeFile(join(dir, 'a.txt'), 'a\n')
+  run(['add', 'a.txt'])
+  run(['commit', '-q', '-m', 'feat: add a file'])
+  const first = run(['rev-parse', 'HEAD'])
+  await writeFile(join(dir, 'b.txt'), 'b\n')
+  run(['add', 'b.txt'])
+  run(['commit', '-q', '-m', 'feat: add another file'])
+  const head = run(['rev-parse', 'HEAD'])
+  const ZERO = '0'.repeat(40)
+  const range = (args) => resolveRange(args, run)
+
+  // A normal push: the forge names the previous tip, and it is fetchable.
+  assert.equal(range({ before: first, head }), `${first}..${head}`)
+  // A brand-new branch: the forge sends zeros, so compare against main.
+  run(['update-ref', 'refs/remotes/origin/main', first])
+  assert.equal(range({ before: ZERO, head }), `${first}..${head}`)
+  // A force-push: the old tip is unfetchable and origin/main already holds the
+  // new one, so the whole pushed history is what has to be checked.
+  run(['update-ref', 'refs/remotes/origin/main', head])
+  assert.equal(range({ before: 'a'.repeat(40), head }), head)
+  assert.equal(range({ before: ZERO, head }), head)
 
   await rm(dir, { recursive: true, force: true })
 })

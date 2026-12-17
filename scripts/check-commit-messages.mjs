@@ -85,6 +85,52 @@ export function validateMessage(message) {
 
 const git = (args) => execFileSync('git', args, { encoding: 'utf8' })
 
+const ZERO_SHA = /^0{40}$/
+
+/**
+ * Pick the revision range a push or pull request should check.
+ *
+ * The forge tells us the previous tip, but it is not always usable: a new
+ * branch reports forty zeros, and after a force-push the old tip no longer
+ * exists in the checkout (`git rev-list` then fails outright). So fall back to
+ * `origin/main` for a new branch, and to the whole pushed history when
+ * `origin/main` already contains it.
+ *
+ * @param {{ before?: string, head: string }} refs
+ * @param {(args: string[]) => string} [run] - git runner, injected for tests
+ * @returns {string} a revision range or single revision for `git rev-list`
+ */
+export function resolveRange({ before, head }, run = git) {
+  const known = (rev) => {
+    if (typeof rev !== 'string' || rev === '' || ZERO_SHA.test(rev)) return false
+    try {
+      run(['cat-file', '-e', `${rev}^{commit}`])
+      return true
+    } catch {
+      return false
+    }
+  }
+  if (known(before)) return `${before}..${head}`
+
+  let originMain = null
+  try {
+    originMain = run(['rev-parse', '--verify', '--quiet', 'origin/main'])
+  } catch {
+    originMain = null
+  }
+  if (originMain !== null && originMain !== '') {
+    try {
+      // Succeeds when `head` is already contained in origin/main, which is the
+      // rewritten-history case: nothing is new, so check everything pushed.
+      run(['merge-base', '--is-ancestor', head, originMain])
+      return head
+    } catch {
+      return `${originMain}..${head}`
+    }
+  }
+  return head
+}
+
 const revList = (args) => git(['rev-list', ...args]).split('\n').filter((sha) => sha !== '')
 const messageOf = (sha) => git(['log', '-1', '--format=%B', sha])
 
@@ -130,6 +176,17 @@ export function checkRange(revArgs) {
  * @returns {number} exit code
  */
 export function main(argv = process.argv.slice(2)) {
+  const beforeAt = argv.indexOf('--before')
+  const headAt = argv.indexOf('--head')
+  if (beforeAt !== -1 || headAt !== -1) {
+    const before = beforeAt === -1 ? undefined : argv[beforeAt + 1]
+    const head = headAt === -1 ? 'HEAD' : argv[headAt + 1]
+    if (head === undefined) {
+      console.error('--head needs a value, such as HEAD')
+      return 2
+    }
+    return checkRange([resolveRange({ before, head })])
+  }
   const rangeAt = argv.indexOf('--range')
   const revAt = argv.indexOf('--rev')
   if (rangeAt !== -1) {

@@ -18,17 +18,9 @@ jobs:
           node-version: '22'
       - name: Check every commit against CONTRIBUTING.md
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BEFORE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
-        run: |
-          ZERO=0000000000000000000000000000000000000000
-          if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "$ZERO" ]; then
-            RANGE="$BASE_SHA..$HEAD_SHA"
-          elif git rev-parse --verify --quiet origin/main >/dev/null; then
-            # A brand-new branch reports an all-zero `before`; compare with main.
-            RANGE="origin/main..$HEAD_SHA"
-          else
-            RANGE="$HEAD_SHA"
-          fi
-          echo "checking $RANGE"
-          node scripts/check-commit-messages.mjs --range "$RANGE"
+        # The script picks the range: the forge's `before` is unusable for a new
+        # branch (forty zeros) and after a force-push (the old tip is gone), and
+        # that choice is covered by tests/ rather than by shell in here.
+        run: node scripts/check-commit-messages.mjs --before "$BEFORE_SHA" --head "$HEAD_SHA"
