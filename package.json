@@ -11,7 +11,7 @@
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
-  "files": ["LICENSE", "NOTICE.md", "README.md", "cordis.patch.yml", "lib", "skills"],
+  "files": ["LICENSE", "NOTICE.md", "README.md", "cordis.patch.yml", "lib", "skills", "upstream.lock.json"],
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
   "scripts": {
     "vendor": "node scripts/vendor.mjs",

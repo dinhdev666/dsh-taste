@@ -136,3 +136,19 @@ test('stateOf covers the documented vocabulary', () => {
   assert.equal(stateOf('start.mjs', 7, {}), 'UNKNOWN')
   assert.equal(stateOf('gate.mjs', null, { timedOut: true }), 'TIMED_OUT')
 })
+
+test('a caller cancellation aborts the child and is not a script conclusion', async () => {
+  const dir = await skillsFixture()
+  const controller = new AbortController()
+  const pending = runner(CFG, { skillDir: dir }).run({
+    script: 'scripts/sleep.mjs',
+    cwd: dir,
+    signal: controller.signal,
+  })
+  setTimeout(() => controller.abort(), 150)
+  const result = await pending
+  assert.equal(result.state, 'ABORTED')
+  assert.equal(result.ok, false)
+  assert.equal(result.timedOut, false)
+  await rm(dir, { recursive: true, force: true })
+})

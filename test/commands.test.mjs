@@ -20,6 +20,7 @@ test('splitArgs keeps Windows paths and joins quoted runs', () => {
   assert.deepEqual(splitArgs('"C:\\my work\\index.html" --json'), ['C:\\my work\\index.html', '--json'])
   assert.deepEqual(splitArgs('a "b c" d'), ['a', 'b c', 'd'])
   assert.deepEqual(splitArgs('  '), [])
+  assert.deepEqual(splitArgs('"C:\\shots dir\\" --json'), ['C:\\shots dir\\', '--json'])
 })
 
 test('parseFlags handles --flag, --flag=value, --key value and passthrough', () => {
@@ -52,6 +53,12 @@ test('a missing required argument renders usage as an error', async () => {
   const result = await gate.handler(invocation('   '))
   assert.equal(result.kind, 'error')
   assert.match(result.text, /taste-gate/)
+})
+
+test('/taste-gate accepts --done without a page, as the hint documents', async () => {
+  const [gate] = commands()
+  assert.equal((await gate.handler(invocation('--done "shipped it"'))).kind, 'success')
+  assert.equal((await gate.handler(invocation('--quick'))).kind, 'error')
 })
 
 test('resultKind maps the exit vocabulary', () => {
