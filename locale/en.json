@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Taste",
-    "description": "Ships the taste-skill design skill inside the plugin: the skill and its reference documents are served from the package, and its scripts run through the tools taste_status, taste_start, taste_copy_lint, taste_consistency, taste_gate, taste_shoot and taste_run, plus the /taste-gate and /taste-lint commands. Start the workflow with /dsh-taste. The browser checks (consistency, gate, shoot, perf) need Chrome, Edge or Chromium; every script runs in the session's working directory, writes .taste-skill/ state there, and some reach the network for fonts, icons and photographs."
+    "description": "Bundles taste-skill 2.6: the design skill and the independent Taste Copywriting skill ship with their references, scripts, tools and assets. The design workflow runs through taste_status, taste_start, taste_style, taste_copy_lint, taste_consistency, taste_gate, taste_shoot, taste_look and taste_run; /taste-gate and /taste-lint run checks without a model turn. Load /dsh-taste or /taste-copywriting. Browser checks need Chrome, Edge or Chromium. Scripts run in the session working directory, keep writable state under .taste-skill/ there, and some fetch fonts, icons and photographs from the network."
   }
 }

@@ -1,7 +1,7 @@
 {
   "name": "dsh-taste",
-  "version": "2.5.1",
-  "description": "DSH Taste is a DeepSeek Harness plugin for the taste-skill design skill: the vendored skill and its checkers ship inside the package, Plugin Manager metadata covers every DSH language, and the project's own features grow beside the port.",
+  "version": "2.6.0",
+  "description": "DSH Taste is a DeepSeek Harness plugin for taste-skill 2.6: the design and copywriting skills ship inside the package with their scripts, references and assets, and native tools expose the design, browser review and copy checks.",
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -10,25 +10,45 @@
     "taste-skill",
     "agent-skill",
     "design",
+    "copywriting",
     "frontend",
     "anti-slop"
   ],
   "license": "MIT",
   "author": "Phạm Văn Định",
   "type": "module",
-  "main": "./lib/index.js",
+  "main": "./dist/index.js",
   "exports": {
-    ".": "./lib/index.js",
+    ".": "./dist/index.js",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json",
-    "./cordis.patch.yml": "./cordis.patch.yml"
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./icon": "./icon.svg"
   },
-  "files": ["LICENSE", "NOTICE.md", "README.md", "cordis.patch.yml", "lib", "locale/*.json", "skills", "upstream.lock.json"],
-  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "files": [
+    "LICENSE",
+    "NOTICE.md",
+    "README.md",
+    "cordis.patch.yml",
+    "dist",
+    "icon.svg",
+    "locale/*.json",
+    "skills",
+    "upstream.lock.json"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
   "scripts": {
-    "vendor": "node scripts/vendor.mjs",
-    "vendor:check": "node scripts/vendor.mjs --check",
-    "test": "node --test \"test/**/*.test.mjs\""
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "vendor": "tsx scripts/vendor.ts",
+    "vendor:check": "tsx scripts/vendor.ts --check",
+    "test": "pnpm build && node --import tsx --test \"test/**/*.test.ts\"",
+    "check:commits": "tsx scripts/check-commit-messages.ts",
+    "prepack": "pnpm build"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.2.0",
@@ -37,5 +57,14 @@
     "@deepseek-ai/dsh-subprocess": "^0.3.0-rc.2",
     "@deepseek-ai/dsh-tools": "^0.3.0-rc.2"
   },
-  "engines": { "dsh": "^0.3.0-rc.2" }
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.2",
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@12.29.0"
 }

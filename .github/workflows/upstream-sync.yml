@@ -14,19 +14,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
 
       - name: Check for upstream drift
         id: check
         continue-on-error: true
-        run: node scripts/vendor.mjs --check
+        run: pnpm vendor:check
 
-      - name: Re-vendor and bump the patch version
+      - name: Bump the patch version and re-vendor
         if: steps.check.outcome == 'failure'
         run: |
-          node scripts/vendor.mjs
+          # Bump first: the vendored manifest records package.json's version,
+          # and the suite asserts the two agree.
           node -e "
             const fs = require('node:fs');
             const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
@@ -34,6 +38,8 @@ jobs:
             pkg.version = [major, minor, Number(patch) + 1].join('.');
             fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
           "
+          pnpm vendor
+          pnpm test
 
       - name: Stage the sync branch
         if: steps.check.outcome == 'failure'

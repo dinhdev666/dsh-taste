@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Taste",
-    "description": "Включает дизайн-навык taste-skill в состав плагина: сам навык и его справочные документы отдаются из пакета, а скрипты запускаются инструментами taste_status, taste_start, taste_copy_lint, taste_consistency, taste_gate, taste_shoot и taste_run, а также командами /taste-gate и /taste-lint. Рабочий процесс начинается с /dsh-taste. Проверки в браузере (consistency, gate, shoot, perf) требуют Chrome, Edge или Chromium; каждый скрипт работает в рабочем каталоге сеанса, пишет там состояние .taste-skill/, а некоторые обращаются к сети за шрифтами, значками и фотографиями."
+    "description": "Включает taste-skill 2.6: дизайн-навык и независимый навык Taste Copywriting поставляются вместе со справочниками, скриптами, инструментами и ресурсами. Дизайн-процесс запускается через taste_status, taste_start, taste_style, taste_copy_lint, taste_consistency, taste_gate, taste_shoot, taste_look и taste_run; /taste-gate и /taste-lint выполняют проверки без затрат хода модели. Загрузите /dsh-taste или /taste-copywriting. Проверки в браузере требуют Chrome, Edge или Chromium. Скрипты работают в рабочем каталоге сеанса, хранят записываемое состояние в .taste-skill/ там, а некоторые получают шрифты, значки и фотографии из сети."
   }
 }

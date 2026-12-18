@@ -15,5 +15,8 @@ tmp/
 # Build and runtime scratch
 node_modules/
 .taste-skill/
+# The copy-lint smoke fixture intentionally uses upstream's notes path.
+!test/fixtures/.taste-skill/
+!test/fixtures/.taste-skill/copy.md
 .vendor-tmp/
 .superpowers/

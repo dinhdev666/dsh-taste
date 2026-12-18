@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Taste",
-    "description": "Inclui a skill de design taste-skill dentro do plugin: a skill e os seus documentos de referência são servidos a partir do pacote, e os seus scripts correm através das ferramentas taste_status, taste_start, taste_copy_lint, taste_consistency, taste_gate, taste_shoot e taste_run, além dos comandos /taste-gate e /taste-lint. O fluxo começa com /dsh-taste. As verificações no navegador (consistency, gate, shoot, perf) precisam de Chrome, Edge ou Chromium; cada script corre no diretório de trabalho da sessão, escreve aí o estado .taste-skill/ e alguns acedem à rede para tipos de letra, ícones e fotografias."
+    "description": "Integra o taste-skill 2.6: a skill de design e a skill independente Taste Copywriting são distribuídas com referências, scripts, ferramentas e recursos. O fluxo de design corre através de taste_status, taste_start, taste_style, taste_copy_lint, taste_consistency, taste_gate, taste_shoot, taste_look e taste_run; /taste-gate e /taste-lint executam verificações sem gastar um turno do modelo. Carregue /dsh-taste ou /taste-copywriting. As verificações no navegador precisam de Chrome, Edge ou Chromium. Os scripts correm no diretório de trabalho da sessão, guardam o estado gravável em .taste-skill/ aí e alguns obtêm tipos de letra, ícones e fotografias da rede."
   }
 }

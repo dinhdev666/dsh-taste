@@ -1,0 +1,519 @@
+#!/usr/bin/env -S tsx
+/**
+ * Vendor the upstream taste-skill tree into this repository.
+ *
+ * `pnpm vendor` clones the pinned ref, copies each skill directory
+ * byte-for-byte into `skills/`, and regenerates `skills/taste.manifest.json`
+ * and `upstream.lock.json`. `pnpm vendor:check` compares without cloning the
+ * tree (it still resolves the configured ref over the network).
+ *
+ * Reproducibility rules, all of which exist because Windows and Linux must
+ * agree on the same treeHash:
+ *   - the ref is resolved to a commit with `git ls-remote` before cloning;
+ *   - the clone disables every line-ending conversion, and the copied tree is
+ *     rejected if it contains a CR byte in any text file;
+ *   - directory walking and hashing sort by code point, never by locale.
+ */
+
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { extname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const SKILLS_DIR = join(ROOT, 'skills')
+const CONFIG_PATH = join(ROOT, 'upstream.config.json')
+const MANIFEST_PATH = join(SKILLS_DIR, 'taste.manifest.json')
+const LOCK_PATH = join(ROOT, 'upstream.lock.json')
+const TMP_DIR = join(ROOT, '.vendor-tmp')
+
+const TEXT_EXTENSIONS = new Set([
+  '.md', '.markdown', '.json', '.yml', '.yaml', '.js', '.mjs', '.cjs',
+  '.ts', '.tsx', '.css', '.html', '.htm', '.txt', '.sh',
+])
+
+const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+
+export interface FileEntry {
+  readonly path: string
+  readonly bytes: number
+  readonly hash: string
+}
+
+export interface VendorSource {
+  readonly id: string
+  readonly repo: string
+  readonly ref: string
+  readonly skillsDir: string
+  readonly primary: string
+  readonly homepage?: string
+  readonly license?: string
+}
+
+export interface VendorConfig {
+  readonly schemaVersion?: number
+  readonly sources: readonly VendorSource[]
+  readonly skip?: Readonly<Record<string, string>>
+}
+
+export interface Frontmatter {
+  readonly data: Record<string, string>
+  readonly bodyStart: number
+}
+
+export interface SkippedSkill {
+  readonly dir: string
+  readonly name?: string
+  readonly reason: string
+}
+
+export interface BuiltSkill {
+  readonly dir: string
+  readonly name: string
+  readonly description: string
+  readonly whenToUse: string | null
+  readonly modelInvocable: boolean
+  readonly userInvocable: boolean
+  readonly bodyStart: number
+  readonly primary: boolean
+  readonly files: number
+  readonly bytes: number
+  readonly treeHash: string
+  readonly references: readonly string[]
+  readonly scripts: readonly string[]
+  readonly subskills: readonly string[]
+  readonly tools: readonly string[]
+}
+
+export interface BuildEntriesResult {
+  readonly skills: BuiltSkill[]
+  readonly skipped: SkippedSkill[]
+}
+
+export interface DriftOptions {
+  readonly skillsDir?: string
+  readonly manifestPath?: string
+  readonly lockPath?: string
+  readonly liveDirs?: readonly string[]
+}
+
+interface LockSource {
+  readonly id: string
+  readonly repo?: string
+  readonly ref?: string
+  readonly commit?: string
+}
+
+interface LockFile {
+  readonly schemaVersion?: number
+  readonly sources?: readonly LockSource[]
+  readonly upstreamDirs?: readonly string[]
+  readonly skipped?: readonly SkippedSkill[]
+  readonly skills?: ReadonlyArray<{ readonly dir: string }>
+}
+
+interface ManifestFile {
+  readonly skills?: ReadonlyArray<{ readonly dir: string; readonly treeHash?: string }>
+}
+
+/**
+ * Every file under `root`, as `{ path, bytes, hash }` with `/`-separated
+ * relative paths sorted by code point.
+ */
+export async function walkFiles(root: string): Promise<FileEntry[]> {
+  const out: FileEntry[] = []
+  const visit = async (dir: string, prefix: string): Promise<void> => {
+    const entries = await readdir(dir, { withFileTypes: true })
+    const names = entries.map((entry) => entry.name).sort(byCodePoint)
+    for (const name of names) {
+      const entry = entries.find((candidate) => candidate.name === name)
+      if (entry === undefined) continue
+      const full = join(dir, name)
+      const rel = prefix === '' ? name : `${prefix}/${name}`
+      if (entry.isDirectory()) {
+        await visit(full, rel)
+      } else if (entry.isFile()) {
+        const content = await readFile(full)
+        out.push({ path: rel, bytes: content.byteLength, hash: hash16(content) })
+      }
+    }
+  }
+  await visit(root, '')
+  return out.sort((a, b) => byCodePoint(a.path, b.path))
+}
+
+const hash16 = (buffer: Buffer): string => createHash('sha256').update(buffer).digest('hex').slice(0, 16)
+
+/**
+ * Order-independent digest of a whole tree.
+ */
+export function treeHashOf(files: ReadonlyArray<Pick<FileEntry, 'path' | 'hash'>>): string {
+  const lines = [...files]
+    .sort((a, b) => byCodePoint(a.path, b.path))
+    .map((file) => `${file.path}:${file.hash}`)
+  return createHash('sha256').update(lines.join('\n')).digest('hex')
+}
+
+/**
+ * Reject any CR byte in a text file under `root` — a CRLF checkout would make
+ * the vendored bytes differ from upstream's.
+ */
+export async function assertNoCrlf(root: string): Promise<void> {
+  for (const file of await walkFiles(root)) {
+    const extension = extname(file.path)
+    if (!TEXT_EXTENSIONS.has(extension)) continue
+    const content = await readFile(join(root, ...file.path.split('/')))
+    const index = content.indexOf(13)
+    if (index !== -1) {
+      throw new Error(`dsh-taste: vendored file contains CR at byte ${index}: ${file.path}`)
+    }
+  }
+}
+
+const stripQuotes = (value: string): string => {
+  if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))) {
+    return value.slice(1, -1)
+  }
+  return value
+}
+
+const isBlockMarker = (value: string): boolean => value === '' || /^[>|][+-]?$/.test(value)
+
+/**
+ * Parse the frontmatter block of a markdown document.
+ *
+ * Deliberately smaller than a YAML implementation: this pipeline only needs
+ * the flat scalars DSH consumes, and a YAML dependency would be the only
+ * third-party runtime dependency the plugin has.
+ */
+export function parseFrontmatter(raw: string): Frontmatter {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw)
+  if (match === null) return { data: {}, bodyStart: 0 }
+  const lines = (match[1] as string).split(/\r?\n/)
+  const data: Record<string, string> = {}
+  let index = 0
+  while (index < lines.length) {
+    const heading = /^([A-Za-z0-9_-]+):(?:[ \t]*(.*))?$/.exec(lines[index] as string)
+    if (heading === null) {
+      index += 1
+      continue
+    }
+    const key = heading[1] as string
+    const value = heading[2] ?? ''
+    if (!isBlockMarker(value)) {
+      data[key] = stripQuotes(value.trim())
+      index += 1
+      continue
+    }
+    const block: string[] = []
+    let scan = index + 1
+    while (scan < lines.length && (lines[scan] === '' || /^[ \t]/.test(lines[scan] as string))) {
+      block.push(lines[scan] as string)
+      scan += 1
+    }
+    if (value !== '') {
+      const folded = value.startsWith('>')
+      const keepTrailing = value.endsWith('+')
+      const text = folded
+        ? block.map((line) => line.trim()).join(' ').trim()
+        : block.map((line) => (line.startsWith('  ') ? line.slice(2) : line)).join('\n')
+      data[key] = keepTrailing ? `${text}\n` : text
+    }
+    index = scan
+  }
+  return { data, bodyStart: match[0].length }
+}
+
+/**
+ * Copy a directory tree, bytes intact.
+ */
+export async function copyTree(from: string, to: string): Promise<void> {
+  await rm(to, { recursive: true, force: true })
+  await mkdir(resolve(to, '..'), { recursive: true })
+  await cp(from, to, { recursive: true, force: true })
+}
+
+const TRUTHY = new Set(['true', '1', 'yes', 'on'])
+
+/**
+ * Resolve the pinned commit for a source ref.
+ *
+ * @returns 40-hex commit
+ */
+function resolveCommit(source: Pick<VendorSource, 'repo' | 'ref'>): string {
+  const url = `https://github.com/${source.repo}.git`
+  const output = execFileSync('git', ['ls-remote', url, source.ref], { encoding: 'utf8' })
+  const first = output.split('\n').find((line) => line.trim() !== '')
+  const commit = first?.split(/\s+/)[0] ?? ''
+  if (!/^[0-9a-f]{40}$/.test(commit)) {
+    throw new Error(`dsh-taste: cannot resolve ${source.repo}@${source.ref} to a commit`)
+  }
+  return commit
+}
+
+/**
+ * Shallow-clone one source at its pinned commit into `.vendor-tmp`.
+ *
+ * @returns the clone directory
+ */
+function cloneSource(source: Pick<VendorSource, 'repo' | 'ref' | 'id'>, commit: string): string {
+  const target = join(TMP_DIR, source.id)
+  execFileSync('git', [
+    '-c', 'core.autocrlf=false',
+    '-c', 'core.eol=lf',
+    '-c', 'core.safecrlf=false',
+    'clone', '--depth', '1', '--branch', source.ref,
+    `https://github.com/${source.repo}.git`, target,
+  ], { stdio: 'pipe' })
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: target, encoding: 'utf8' }).trim()
+  if (head !== commit) {
+    throw new Error(`dsh-taste: cloned ${head} but ${source.ref} resolved to ${commit}`)
+  }
+  return target
+}
+
+const resourcePaths = (files: readonly FileEntry[], prefix: string): string[] => files
+  .map((file) => file.path)
+  // `scripts/lib/` holds upstream's internal helpers; the model runs the
+  // top-level executables, and listing every helper would flood the skill
+  // index.
+  .filter((path) => path.startsWith(`${prefix}/`) && (prefix !== 'scripts' || /^scripts\/[^/]+\.mjs$/.test(path)))
+  .sort(byCodePoint)
+
+/**
+ * Build the manifest + lock entries for the skill directories of one source.
+ *
+ * Besides scripts and references, upstream 2.6 ships subskills and standalone
+ * `tools/*.mjs` utilities; both are recorded so the served skill index names
+ * real paths instead of making the model guess.
+ */
+export async function buildEntries(
+  sourceSkillsDir: string,
+  source: VendorSource,
+  skip: Readonly<Record<string, string>> = {},
+): Promise<BuildEntriesResult> {
+  const entries = (await readdir(sourceSkillsDir, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort(byCodePoint)
+  const skills: BuiltSkill[] = []
+  const skipped: SkippedSkill[] = []
+  for (const dir of entries) {
+    const from = join(sourceSkillsDir, dir)
+    const skillFile = join(from, 'SKILL.md')
+    let raw: string
+    try {
+      raw = await readFile(skillFile, 'utf8')
+    } catch {
+      skipped.push({ dir, reason: 'no SKILL.md' })
+      continue
+    }
+    const { data, bodyStart } = parseFrontmatter(raw)
+    if (data.name === undefined || data.name === '') {
+      skipped.push({ dir, reason: 'no frontmatter name' })
+      continue
+    }
+    if (Object.hasOwn(skip, dir)) {
+      skipped.push({ dir, name: data.name, reason: skip[dir] as string })
+      continue
+    }
+    const to = join(SKILLS_DIR, dir)
+    await copyTree(from, to)
+    await assertNoCrlf(to)
+    const files = await walkFiles(to)
+    const allPaths = resourcePaths(files, 'scripts')
+    const subskillPaths = resourcePaths(files, 'subskills')
+      .filter((path) => /^subskills\/[^/]+\/SKILL\.md$/.test(path))
+    const toolPaths = resourcePaths(files, 'tools')
+      .filter((path) => /^tools\/[^/]+\.mjs$/.test(path))
+    skills.push({
+      dir,
+      name: data.name,
+      description: data.description ?? '',
+      whenToUse: data.whenToUse ?? data['when-to-use'] ?? null,
+      modelInvocable: !TRUTHY.has((data['disable-model-invocation'] ?? 'false').toLowerCase()),
+      userInvocable: (data['user-invocable'] ?? 'true').toLowerCase() !== 'false',
+      bodyStart,
+      primary: dir === source.primary,
+      files: files.length,
+      bytes: files.reduce((total, file) => total + file.bytes, 0),
+      treeHash: treeHashOf(files),
+      references: resourcePaths(files, 'references'),
+      scripts: allPaths,
+      subskills: subskillPaths,
+      tools: toolPaths,
+    })
+  }
+  return { skills, skipped }
+}
+
+const readJson = async <T>(path: string): Promise<T> => JSON.parse(await readFile(path, 'utf8')) as T
+
+/**
+ * Compare what the manifest records with what is on disk and what upstream
+ * records. Offline: no clone, no network.
+ *
+ * @returns one line per drift, empty when clean
+ */
+export async function checkDrift(options: DriftOptions = {}): Promise<string[]> {
+  const skillsDir = options.skillsDir ?? SKILLS_DIR
+  const manifestPath = options.manifestPath ?? MANIFEST_PATH
+  const lockPath = options.lockPath ?? LOCK_PATH
+
+  let manifest: ManifestFile
+  try {
+    manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as ManifestFile
+  } catch (error) {
+    return [`skills/taste.manifest.json is missing or unreadable: ${(error as Error).message}`]
+  }
+  if (!Array.isArray(manifest.skills)) return ['skills/taste.manifest.json has no skills array']
+
+  const drift: string[] = []
+  const recorded = new Set<string>()
+  for (const skill of manifest.skills) {
+    recorded.add(skill.dir)
+    const dir = join(skillsDir, skill.dir)
+    if ((await stat(dir).catch(() => null))?.isDirectory() !== true) {
+      drift.push(`${skill.dir}: recorded in the manifest but missing on disk`)
+      continue
+    }
+    const hash = treeHashOf(await walkFiles(dir))
+    if (hash !== skill.treeHash) drift.push(`${skill.dir}: treeHash ${hash} does not match the manifest`)
+  }
+
+  let lock: LockFile | null = null
+  try {
+    lock = JSON.parse(await readFile(lockPath, 'utf8')) as LockFile
+  } catch (error) {
+    drift.push(`upstream.lock.json is missing or unreadable: ${(error as Error).message}`)
+  }
+  const skippedDirs = new Set((lock?.skipped ?? []).map((entry) => entry.dir))
+  for (const dir of lock?.upstreamDirs ?? []) {
+    if (!recorded.has(dir) && !skippedDirs.has(dir)) {
+      drift.push(`${dir}: recorded upstream but absent from the manifest`)
+    }
+  }
+  for (const skill of lock?.skills ?? []) {
+    if (!recorded.has(skill.dir)) drift.push(`${skill.dir}: recorded in upstream.lock.json but absent from the manifest`)
+  }
+
+  const live = options.liveDirs
+    ?? (await readdir(skillsDir, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+  for (const dir of live) {
+    if (!recorded.has(dir)) drift.push(`${dir}: present in skills/ but not in the manifest`)
+  }
+  return drift
+}
+
+/**
+ * `--check`: resolve the configured refs over the network and compare them and
+ * the vendored tree against the lock without cloning anything.
+ *
+ * @returns exit code, 1 when there is drift
+ */
+async function runCheck(): Promise<number> {
+  const config = await readJson<VendorConfig>(CONFIG_PATH)
+  const lock = await readJson<LockFile>(LOCK_PATH).catch(() => null)
+  const drift: string[] = []
+  for (const source of config.sources ?? []) {
+    let commit: string
+    try {
+      commit = resolveCommit(source)
+    } catch (error) {
+      drift.push(`${source.id}: cannot resolve ${source.ref}: ${(error as Error).message}`)
+      continue
+    }
+    const locked = (lock?.sources ?? []).find((entry) => entry.id === source.id)
+    if (locked !== undefined && locked.commit !== commit) {
+      drift.push(`${source.id}: upstream ${source.ref} is ${commit}, the lock records ${locked.commit}`)
+    }
+  }
+  drift.push(...await checkDrift())
+  for (const line of drift) console.error(`drift: ${line}`)
+  console.log(drift.length === 0 ? 'no drift' : `${drift.length} drift(s) found`)
+  return drift.length === 0 ? 0 : 1
+}
+
+/**
+ * Run the pipeline.
+ *
+ * @returns process exit code
+ */
+export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
+  if (argv.includes('--check')) {
+    return runCheck()
+  }
+  const config = await readJson<VendorConfig>(CONFIG_PATH)
+  const pkg = await readJson<{ version: string }>(join(ROOT, 'package.json'))
+  const sources: Array<Record<string, unknown>> = []
+  const skills: Array<BuiltSkill & { source: string }> = []
+  const skipped: SkippedSkill[] = []
+  const upstreamDirs: string[] = []
+
+  await rm(TMP_DIR, { recursive: true, force: true })
+  await mkdir(SKILLS_DIR, { recursive: true })
+
+  try {
+    for (const source of config.sources) {
+      const commit = resolveCommit(source)
+      const clone = cloneSource(source, commit)
+      sources.push({
+        id: source.id,
+        repo: source.repo,
+        ref: source.ref,
+        commit,
+        homepage: source.homepage ?? null,
+        license: source.license ?? null,
+      })
+      const sourceSkillsDir = join(clone, source.skillsDir)
+      const found = (await readdir(sourceSkillsDir, { withFileTypes: true }))
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+        .sort(byCodePoint)
+      upstreamDirs.push(...found)
+      const built = await buildEntries(sourceSkillsDir, source, config.skip ?? {})
+      for (const skill of built.skills) skills.push({ ...skill, source: source.id })
+      skipped.push(...built.skipped)
+
+      const licenseFile = join(clone, 'LICENSE')
+      if ((await stat(licenseFile).catch(() => null))?.isFile()) {
+        await cp(licenseFile, join(SKILLS_DIR, 'UPSTREAM-LICENSE.txt'), { force: true })
+      }
+      console.log(`vendored ${source.id}@${commit.slice(0, 7)}: ${built.skills.length} skill(s), ${built.skills.reduce((n, skill) => n + skill.files, 0)} files`)
+    }
+
+    skills.sort((a, b) => byCodePoint(a.dir, b.dir))
+    await writeFile(MANIFEST_PATH, `${JSON.stringify({
+      schemaVersion: config.schemaVersion ?? 1,
+      pluginVersion: pkg.version,
+      generatedAt: new Date().toISOString(),
+      sources: sources.map(({ id, repo, ref, commit, homepage, license }) => ({ id, repo, ref, commit, homepage, license })),
+      skipped,
+      skills,
+    }, null, 2)}\n`)
+
+    await rm(LOCK_PATH, { force: true })
+    await writeFile(LOCK_PATH, `${JSON.stringify({
+      schemaVersion: config.schemaVersion ?? 1,
+      sources: sources.map(({ id, repo, ref, commit }) => ({ id, repo, ref, commit })),
+      upstreamDirs: [...new Set(upstreamDirs)].sort(byCodePoint),
+      skipped,
+      skills: skills.map(({ dir, name, files, treeHash }) => ({ dir, name, files, treeHash })),
+    }, null, 2)}\n`)
+    return 0
+  } finally {
+    await rm(TMP_DIR, { recursive: true, force: true })
+  }
+}
+
+const invokedDirectly = process.argv[1] !== undefined
+  && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (invokedDirectly) {
+  main().then((code) => { process.exitCode = code }, (error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exitCode = 1
+  })
+}

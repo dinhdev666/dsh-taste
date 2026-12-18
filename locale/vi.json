@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Taste",
-    "description": "Đóng gói skill thiết kế taste-skill ngay trong plugin: nội dung skill và các tài liệu tham chiếu được phục vụ từ package, các script chạy qua công cụ taste_status, taste_start, taste_copy_lint, taste_consistency, taste_gate, taste_shoot, taste_run cùng hai lệnh /taste-gate và /taste-lint. Bắt đầu quy trình bằng /dsh-taste. Các bước kiểm tra bằng trình duyệt (consistency, gate, shoot, perf) cần Chrome, Edge hoặc Chromium; mỗi script chạy trong thư mục làm việc của phiên, ghi trạng thái .taste-skill/ tại đó, và một số script cần mạng cho phông chữ, biểu tượng và ảnh."
+    "description": "Đóng gói taste-skill 2.6: skill thiết kế và skill độc lập Taste Copywriting đi kèm tài liệu tham chiếu, script, công cụ và tài nguyên. Quy trình thiết kế chạy qua taste_status, taste_start, taste_style, taste_copy_lint, taste_consistency, taste_gate, taste_shoot, taste_look và taste_run; /taste-gate và /taste-lint chạy kiểm tra mà không tốn lượt gọi model. Nạp /dsh-taste hoặc /taste-copywriting. Kiểm tra bằng trình duyệt cần Chrome, Edge hoặc Chromium. Script chạy trong thư mục làm việc của phiên, ghi trạng thái vào .taste-skill/ tại đó, và một số tải phông chữ, biểu tượng và ảnh từ mạng."
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Taste",
-    "description": "在插件内打包设计技能 taste-skill：技能正文与参考文档由包内提供，脚本可通过工具 taste_status、taste_start、taste_copy_lint、taste_consistency、taste_gate、taste_shoot、taste_run 以及命令 /taste-gate、/taste-lint 运行。使用 /dsh-taste 开始完整流程。浏览器检查（consistency、gate、shoot、perf）需要 Chrome、Edge 或 Chromium；每个脚本在会话的工作目录中运行，并在该处写入 .taste-skill/ 状态，部分脚本会联网获取字体、图标和照片。"
+    "description": "内置 taste-skill 2.6：设计技能与独立的 Taste Copywriting 技能连同参考文档、脚本、工具和资源一起随包提供。设计流程通过 taste_status、taste_start、taste_style、taste_copy_lint、taste_consistency、taste_gate、taste_shoot、taste_look 和 taste_run 运行；/taste-gate 与 /taste-lint 无需模型回合即可执行检查。使用 /dsh-taste 或 /taste-copywriting 加载技能。浏览器检查需要 Chrome、Edge 或 Chromium。脚本在会话工作目录中运行，将可写状态保存在该目录的 .taste-skill/ 下，部分脚本会联网获取字体、图标和照片。"
   }
 }
