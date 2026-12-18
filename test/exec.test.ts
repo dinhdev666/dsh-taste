@@ -152,8 +152,8 @@ test('the runner exports DSH-safe upstream state paths to the child', async () =
   }
   await createRunner(resolveConfig({ stateDir: '/state/taste' }, {}), spySpawn, { skillDir: dir })
     .run({ script: 'scripts/ok.mjs', cwd: dir })
-  assert.equal(env.TASTE_SKILL_RECENT, '/state/taste/recent.json')
-  assert.equal(env.TASTE_SKILL_TMP, '/state/taste/tmp')
+  assert.equal(env.TASTE_SKILL_RECENT, join('/state/taste', 'recent.json'))
+  assert.equal(env.TASTE_SKILL_TMP, join('/state/taste', 'tmp'))
   await rm(dir, { recursive: true, force: true })
 })
 

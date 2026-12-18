@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
 import {
   resolveConfig,
   DEFAULT_COPYWRITING_SKILL_NAME,
@@ -22,7 +23,7 @@ test('defaults', () => {
 test('stateDir precedence: config, DSH_TASTE_STATE, DSH_HOME', () => {
   assert.equal(resolveConfig({ stateDir: '/state/c' }, { DSH_HOME: '/home/dsh' }).stateDir, '/state/c')
   assert.equal(resolveConfig({}, { DSH_TASTE_STATE: '/state/e', DSH_HOME: '/home/dsh' }).stateDir, '/state/e')
-  assert.equal(resolveConfig({}, { DSH_HOME: '/home/dsh' }).stateDir, '/home/dsh/dsh-taste')
+  assert.equal(resolveConfig({}, { DSH_HOME: '/home/dsh' }).stateDir, join('/home/dsh', 'dsh-taste'))
 })
 
 test('the two served skill names must be distinct kebab-case', () => {

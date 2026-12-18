@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { defineTool as harnessDefineTool } from '@deepseek-ai/dsh-tools'
 import { activate } from '../lib/plugin.js'
 import { TOOL_NAMES } from '../lib/tools.js'
@@ -145,6 +146,6 @@ test('the runner redirects upstream state into the DSH plugin state directory', 
   activate(ctx, { stateDir: '/state/taste' }, { defineTool })
   const tool = ctx.state.tools.find((entry: any) => entry.name === 'taste_copy_lint')
   await tool.execute({ targets: ['a.html'] }, { agent: { session: { header: { cwd: '/header/dir' } } } })
-  assert.equal(ctx.state.spawns[0].env.TASTE_SKILL_RECENT, '/state/taste/recent.json')
-  assert.equal(ctx.state.spawns[0].env.TASTE_SKILL_TMP, '/state/taste/tmp')
+  assert.equal(ctx.state.spawns[0].env.TASTE_SKILL_RECENT, join('/state/taste', 'recent.json'))
+  assert.equal(ctx.state.spawns[0].env.TASTE_SKILL_TMP, join('/state/taste', 'tmp'))
 })
