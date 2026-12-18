@@ -15,8 +15,9 @@ test('the package exports and ships a 36x36 plugin icon', async () => {
 
   const svg = await readFile(ICON, 'utf8')
   assert.match(svg, /^<svg[^>]*width="36"[^>]*height="36"[^>]*viewBox="0 0 36 36"/)
-  assert.match(svg, /<linearGradient id="dsh-taste-palette"/)
-  assert.match(svg, /fill="url\(#dsh-taste-palette\)"/)
+  assert.match(svg, /<linearGradient id="dsh-taste-eye"/)
+  assert.match(svg, /stroke="url\(#dsh-taste-eye\)"/)
+  assert.match(svg, /fill="url\(#dsh-taste-eye\)"/)
   assert.equal(svg.includes('<text'), false)
   assert.equal(svg.includes('<style'), false)
   assert.equal(svg.includes('<script'), false)
