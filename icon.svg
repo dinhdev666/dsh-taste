@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none" role="img" aria-label="DSH Taste">
   <defs>
-    <linearGradient id="dsh-taste-eye" x1="6" y1="10" x2="30" y2="26" gradientUnits="userSpaceOnUse">
+    <linearGradient id="dsh-taste-eye" x1="6.5" y1="10.5" x2="29.5" y2="25.5" gradientUnits="userSpaceOnUse">
       <stop stop-color="#67C7FE" />
       <stop offset="0.55" stop-color="#5D8BF4" />
       <stop offset="1" stop-color="#3F77D8" />
     </linearGradient>
   </defs>
-  <path d="M5.5 18C8.2 12.8 12.7 10 18 10C23.3 10 27.8 12.8 30.5 18C27.8 23.2 23.3 26 18 26C12.7 26 8.2 23.2 5.5 18Z" stroke="url(#dsh-taste-eye)" stroke-width="2.4" stroke-linejoin="round" />
-  <path d="M18 11.5C19.1 15.3 20.7 16.9 24.5 18C20.7 19.1 19.1 20.7 18 24.5C16.9 20.7 15.3 19.1 11.5 18C15.3 16.9 16.9 15.3 18 11.5Z" fill="url(#dsh-taste-eye)" />
+  <path d="M6.55 18C8.98 13.03 13.12 10.48 18 10.48C22.88 10.48 27.02 13.03 29.45 18C27.02 22.97 22.88 25.52 18 25.52C13.12 25.52 8.98 22.97 6.55 18Z" stroke="url(#dsh-taste-eye)" stroke-width="2.5" stroke-linejoin="round" />
+  <path d="M18 12.25C18.75 15.55 20.45 17.25 23.75 18C20.45 18.75 18.75 20.45 18 23.75C17.25 20.45 15.55 18.75 12.25 18C15.55 17.25 17.25 15.55 18 12.25Z" fill="url(#dsh-taste-eye)" />
 </svg>
