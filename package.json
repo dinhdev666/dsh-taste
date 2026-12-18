@@ -1,6 +1,6 @@
 {
   "name": "dsh-taste",
-  "version": "2.5.1",
+  "version": "2.5.2",
   "description": "DSH Taste is a DeepSeek Harness plugin for the taste-skill design skill: the vendored skill and its checkers ship inside the package, Plugin Manager metadata covers every DSH language, and the project's own features grow beside the port.",
   "keywords": [
     "deepseek-harness",
@@ -23,8 +23,21 @@
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
-  "files": ["LICENSE", "NOTICE.md", "README.md", "cordis.patch.yml", "lib", "locale/*.json", "skills", "upstream.lock.json"],
-  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "files": [
+    "LICENSE",
+    "NOTICE.md",
+    "README.md",
+    "cordis.patch.yml",
+    "lib",
+    "locale/*.json",
+    "skills",
+    "upstream.lock.json"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
   "scripts": {
     "vendor": "node scripts/vendor.mjs",
     "vendor:check": "node scripts/vendor.mjs --check",
@@ -37,5 +50,7 @@
     "@deepseek-ai/dsh-subprocess": "^0.3.0-rc.2",
     "@deepseek-ai/dsh-tools": "^0.3.0-rc.2"
   },
-  "engines": { "dsh": "^0.3.0-rc.2" }
+  "engines": {
+    "dsh": "^0.3.0-rc.2"
+  }
 }
