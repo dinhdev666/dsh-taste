@@ -1,6 +1,8 @@
 # DSH Taste — design
 
-**Status:** approved and implemented; revised for the first-party extension model
+**Status:** historical design for the 2.5.1 port; kept as a record. The current
+2.6 implementation uses TypeScript, pnpm and the expanded tool surface described
+in the [README](../../../README.md).
 **Date:** 2026-12-16
 **Revision:** 3 — records the extension model (2026-12-17): DSH Taste is not only a port
 **Repo:** `D:\DevSpace\dsh-taste`

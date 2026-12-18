@@ -13,9 +13,12 @@ jobs:
         with:
           # The range check needs the commits themselves, not a shallow tip.
           fetch-depth: 0
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - name: Check every commit against CONTRIBUTING.md
         env:
           BEFORE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -23,4 +26,4 @@ jobs:
         # The script picks the range: the forge's `before` is unusable for a new
         # branch (forty zeros) and after a force-push (the old tip is gone), and
         # that choice is covered by tests/ rather than by shell in here.
-        run: node scripts/check-commit-messages.mjs --before "$BEFORE_SHA" --head "$HEAD_SHA"
+        run: pnpm check:commits --before "$BEFORE_SHA" --head "$HEAD_SHA"

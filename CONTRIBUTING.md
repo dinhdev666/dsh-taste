@@ -78,11 +78,11 @@ BREAKING CHANGE: `config.json` must use the v2 schema; `legacyKey` was removed.
 
 [`.github/workflows/commit-messages.yml`](.github/workflows/commit-messages.yml)
 checks every commit in a push or pull request against this standard with
-`scripts/check-commit-messages.mjs`. Run the same check locally before pushing:
+`scripts/check-commit-messages.ts`. Run the same check locally before pushing:
 
 ```bash
-node scripts/check-commit-messages.mjs --range main..HEAD   # the whole branch
-node scripts/check-commit-messages.mjs --rev HEAD           # just the tip
+pnpm check:commits --range main..HEAD   # the whole branch
+pnpm check:commits --rev HEAD           # just the tip
 ```
 
 It fails on a bad type, an uppercase scope, a trailing period, a subject longer
@@ -96,24 +96,25 @@ the body, which preserves the pull request link:
 
 ```bash
 gh pr merge <n> --merge \
-  --subject "feat: ship DSH Taste 2.5.1" \
+  --subject "feat: ship DSH Taste 2.6.0" \
   --body "Merge pull request #<n> from <owner>/<branch>"
 ```
 
 ## Where work goes
 
-- `lib/` — the plugin surface: wiring, the skill provider, the script runner,
-  tools, commands, configuration.
+- `lib/` — the TypeScript plugin surface: wiring, the skill provider, the
+  script runner, tools, commands, configuration. `dist/` is its compiled output
+  and must be rebuilt with `pnpm build` in the same change.
 - `features/` — first-party features and skills, one directory each. DSH Taste is
   not only a port of upstream; this is where it grows. See
   [`features/README.md`](features/README.md).
-- `skills/` — generated from upstream by `scripts/vendor.mjs`. Do not edit it by
-  hand; a divergence fails `node scripts/vendor.mjs --check`.
+- `skills/` — generated from upstream by `scripts/vendor.ts`. Do not edit it by
+  hand; a divergence fails `pnpm vendor:check`.
 - `locale/` — display metadata. Update every file when a change is user-visible.
 
-Run `npm test` before opening a pull request; the suite is offline and
-dependency-free by default, and `TASTE_BROWSER_TESTS=1 npm test` adds the
-headless-browser check.
+Run `pnpm test` before opening a pull request; it builds `dist/` first, then
+runs the offline TypeScript suite, and `TASTE_BROWSER_TESTS=1 pnpm test` adds
+the headless-browser check.
 
 ## Workflow
 

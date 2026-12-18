@@ -14,12 +14,15 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # No install step: the plugin has no dependencies and the tests import
-      # nothing outside this repository.
-      - run: npm test
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      # `pnpm test` builds dist/ first, then runs the offline suite.
+      - run: pnpm test
       # Needs the network for `git ls-remote`, so it runs once, on Linux.
       - if: runner.os == 'Linux'
-        run: node scripts/vendor.mjs --check
+        run: pnpm vendor:check

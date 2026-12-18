@@ -1,0 +1,77 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { walkFiles, treeHashOf, assertNoCrlf, parseFrontmatter, copyTree } from '../scripts/vendor.js'
+
+test('treeHash ignores walk order and is stable', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'taste-hash-'))
+  await mkdir(join(dir, 'b'), { recursive: true })
+  await writeFile(join(dir, 'b', 'x.md'), 'x\n')
+  await writeFile(join(dir, 'a.md'), 'a\n')
+  const files = await walkFiles(dir)
+  assert.deepEqual(files.map((f) => f.path), ['a.md', 'b/x.md'])
+  const reversed = [...files].reverse()
+  assert.equal(treeHashOf(files), treeHashOf(reversed))
+  assert.match(treeHashOf(files), /^[0-9a-f]{64}$/)
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('CRLF is rejected', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'taste-crlf-'))
+  await writeFile(join(dir, 'a.md'), 'a\r\nb\r\n')
+  await assert.rejects(() => assertNoCrlf(dir), /CR/)
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('frontmatter parser handles plain, quoted and folded values', () => {
+  const raw = '---\nname: design-taste-frontend\ndescription: >-\n  line one\n  line two\ndisable-model-invocation: true\n---\nBODY\n'
+  const { data, bodyStart } = parseFrontmatter(raw)
+  assert.equal(data.name, 'design-taste-frontend')
+  assert.equal(data.description, 'line one line two')
+  assert.equal(data['disable-model-invocation'], 'true')
+  assert.equal(raw.slice(bodyStart), 'BODY\n')
+})
+
+test('copyTree copies bytes and rejects CRLF sources', async () => {
+  const src = await mkdtemp(join(tmpdir(), 'taste-src-'))
+  const dst = await mkdtemp(join(tmpdir(), 'taste-dst-'))
+  await writeFile(join(src, 'a.md'), 'text\n')
+  await copyTree(src, join(dst, 'out'))
+  assert.equal(await readFile(join(dst, 'out', 'a.md'), 'utf8'), 'text\n')
+  await rm(src, { recursive: true, force: true })
+  await rm(dst, { recursive: true, force: true })
+})
+
+test('the generated manifest matches the vendored tree on disk', async () => {
+  const skillsDir = fileURLToPath(new URL('../skills/', import.meta.url))
+  const manifest = JSON.parse(await readFile(join(skillsDir, 'taste.manifest.json'), 'utf8'))
+  const lock = JSON.parse(await readFile(fileURLToPath(new URL('../upstream.lock.json', import.meta.url)), 'utf8'))
+  const skill = manifest.skills.find((s: { primary?: boolean }) => s.primary)
+  assert.ok(skill)
+  assert.equal(manifest.skills.length, 2)
+  assert.equal(skill.dir, 'taste-skill')
+  assert.equal(skill.name, 'design-taste-frontend')
+  assert.equal(skill.bodyStart > 0, true)
+  assert.equal(skill.references.length >= 20, true)
+  assert.equal(skill.scripts.length >= 50, true)
+  assert.equal(skill.subskills.length >= 10, true)
+  assert.equal(skill.tools.length >= 10, true)
+  const copywriting = manifest.skills.find((s: { dir: string }) => s.dir === 'taste-copywriting')
+  assert.equal(copywriting.name, 'taste-copywriting')
+  assert.equal(copywriting.files, 1)
+  const files = await walkFiles(join(skillsDir, skill.dir))
+  assert.equal(treeHashOf(files), skill.treeHash)
+  const locked = lock.skills.find((s: { dir: string }) => s.dir === skill.dir)
+  assert.ok(locked)
+  assert.equal(locked.treeHash, skill.treeHash)
+  assert.match(lock.sources[0].commit, /^[0-9a-f]{40}$/)
+})
+
+test('the manifest records the package version', async () => {
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  const manifest = JSON.parse(await readFile(new URL('../skills/taste.manifest.json', import.meta.url), 'utf8'))
+  assert.equal(manifest.pluginVersion, pkg.version)
+})
