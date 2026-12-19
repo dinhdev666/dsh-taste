@@ -14,13 +14,13 @@
  */
 
 import { basename, isAbsolute, join, resolve, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { errorMessage } from './errors.js'
+import { SKILLS_DIR } from './paths.js'
 import { skillDirectory } from './provider.js'
 import type { PluginConfig } from './config.js'
 
-export const SKILLS_DIR = fileURLToPath(new URL('../skills/', import.meta.url))
-export const DEFAULT_MAX_STDOUT_BYTES = 8 * 1024 * 1024
-export const DEFAULT_MAX_STDERR_BYTES = 2 * 1024 * 1024
+const DEFAULT_MAX_STDOUT_BYTES = 8 * 1024 * 1024
+const DEFAULT_MAX_STDERR_BYTES = 2 * 1024 * 1024
 
 const SPILL_FACTOR = 8
 
@@ -53,7 +53,7 @@ const CONCLUSION_STATES = new Set([
 const GATE_LINE = /^GATE:\s*(PASS|FAIL|OPEN|SETUP|ERROR|OFF|DONE)\s*$/m
 
 /** Minimal reader shape returned by `ctx.subprocess` collected streams. */
-export interface CollectedReader {
+interface CollectedReader {
   readFrom(fromByte: number): {
     readonly text?: string
     readonly lossy?: boolean
@@ -83,9 +83,9 @@ export interface ScriptSpawnSpec {
   readonly env: NodeJS.ProcessEnv
 }
 
-export type ScriptSpawner = (spec: ScriptSpawnSpec) => SubprocessHandleLike
+type ScriptSpawner = (spec: ScriptSpawnSpec) => SubprocessHandleLike
 
-export interface RunRequest {
+interface RunRequest {
   readonly script: string
   readonly args?: readonly string[]
   readonly cwd?: string
@@ -114,7 +114,7 @@ export interface Runner {
   run(request: RunRequest): Promise<RunResult>
 }
 
-export interface RunnerOptions {
+interface RunnerOptions {
   readonly skillDir?: string
   readonly maxStdoutBytes?: number
   readonly maxStderrBytes?: number
@@ -179,7 +179,7 @@ const readCollected = (reader: CollectedReader | undefined): { text: string; los
 /**
  * Environment that keeps upstream 2.6 state out of the installed package.
  */
-export function stateEnvironment(cfg: Pick<PluginConfig, 'stateDir'>): Record<string, string> {
+function stateEnvironment(cfg: Pick<PluginConfig, 'stateDir'>): Record<string, string> {
   const ambientRecent = process.env.TASTE_SKILL_RECENT?.trim()
   const ambientTmp = process.env.TASTE_SKILL_TMP?.trim()
   return {
@@ -210,21 +210,8 @@ export function createRunner(cfg: PluginConfig, spawn: ScriptSpawner, options: R
     return skillDir
   }
 
-  const failure = (request: RunRequest, scriptPath: string, message: string, started: number): RunResult => ({
-    ok: false,
-    state: 'SPAWN_FAILED',
-    script: scriptPath,
-    argv: [scriptPath, ...(request.args ?? [])],
-    exitCode: null,
-    signal: null,
-    timedOut: false,
-    spawnFailed: true,
-    stdout: '',
-    stderr: message,
-    truncated: false,
-    spillPath: undefined,
-    durationMs: Date.now() - started,
-  })
+  const failure = (request: RunRequest, scriptPath: string, message: string, started: number): RunResult =>
+    failureResult(scriptPath, [scriptPath, ...(request.args ?? [])], message, Date.now() - started)
 
   return {
     async run(request: RunRequest): Promise<RunResult> {
@@ -233,7 +220,7 @@ export function createRunner(cfg: PluginConfig, spawn: ScriptSpawner, options: R
       try {
         scriptPath = resolveScriptPath(await baseDir(), request.script)
       } catch (error) {
-        return failure(request, scriptPath, (error as Error).message, started)
+        return failure(request, scriptPath, errorMessage(error), started)
       }
 
       const deadlineMs = request.timeoutMs ?? cfg.timeoutMs
@@ -262,14 +249,14 @@ export function createRunner(cfg: PluginConfig, spawn: ScriptSpawner, options: R
       try {
         handle = spawn(spec)
       } catch (error) {
-        return failure(request, scriptPath, error instanceof Error ? error.message : String(error), started)
+        return failure(request, scriptPath, errorMessage(error), started)
       }
 
       let outcome: { exitCode: number | null; signal: NodeJS.Signals | null }
       try {
         outcome = await handle.done
       } catch (error) {
-        return failure(request, scriptPath, error instanceof Error ? error.message : String(error), started)
+        return failure(request, scriptPath, errorMessage(error), started)
       }
 
       const stdout = readCollected(handle.collected?.stdout)
@@ -296,5 +283,33 @@ export function createRunner(cfg: PluginConfig, spawn: ScriptSpawner, options: R
         durationMs: Date.now() - started,
       }
     },
+  }
+}
+
+/**
+ * The result of a run that could not start or could not be awaited.
+ *
+ * @param argv - the argv reported to the caller; the absent executable is not included
+ */
+export function failureResult(
+  script: string,
+  argv: readonly string[],
+  message: string,
+  durationMs = 0,
+): RunResult {
+  return {
+    ok: false,
+    state: 'SPAWN_FAILED',
+    script,
+    argv,
+    exitCode: null,
+    signal: null,
+    timedOut: false,
+    spawnFailed: true,
+    stdout: '',
+    stderr: message,
+    truncated: false,
+    spillPath: undefined,
+    durationMs,
   }
 }

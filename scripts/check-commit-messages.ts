@@ -38,7 +38,7 @@ const NON_IMPERATIVE = new Set([
   'introduced', 'introduces', 'introducing', 'reverted', 'reverts', 'reverting',
 ])
 
-export interface Validation {
+interface Validation {
   readonly errors: string[]
   readonly warnings: string[]
 }
@@ -97,7 +97,7 @@ const git: GitRunner = (args) => execFileSync('git', args, { encoding: 'utf8' })
 
 const ZERO_SHA = /^0{40}$/
 
-export interface RangeRefs {
+interface RangeRefs {
   readonly before?: string | undefined
   readonly head: string
 }
@@ -155,7 +155,7 @@ const messageOf = (sha: string): string => git(['log', '-1', '--format=%B', sha]
  * @param revArgs - arguments for `git rev-list`
  * @returns process exit code
  */
-export function checkRange(revArgs: readonly string[]): number {
+function checkRange(revArgs: readonly string[]): number {
   let shas: string[]
   try {
     shas = revList(revArgs)
@@ -187,7 +187,7 @@ export function checkRange(revArgs: readonly string[]): number {
 /**
  * CLI entry point.
  */
-export function main(argv: readonly string[] = process.argv.slice(2)): number {
+function main(argv: readonly string[] = process.argv.slice(2)): number {
   const beforeAt = argv.indexOf('--before')
   const headAt = argv.indexOf('--head')
   if (beforeAt !== -1 || headAt !== -1) {

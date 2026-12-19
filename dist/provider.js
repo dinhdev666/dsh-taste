@@ -20,11 +20,9 @@
  */
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isTruthyFlag } from './frontmatter.js';
+import { SKILLS_DIR } from './paths.js';
 export const PROVIDER_NAME = 'taste-provider';
-export const SKILLS_DIR = fileURLToPath(new URL('../skills/', import.meta.url));
-export const MANIFEST_PATH = join(SKILLS_DIR, 'taste.manifest.json');
-const TRUTHY = new Set(['true', '1', 'yes', 'on']);
 const manifestCache = new Map();
 const aborted = (signal) => signal?.aborted === true;
 const throwIfAborted = (...signals) => {
@@ -85,6 +83,14 @@ const loadManifest = async (skillsDir) => {
     manifestCache.set(path, { key, manifest });
     return manifest;
 };
+const tryLoadManifest = async (skillsDir) => {
+    try {
+        return await loadManifest(skillsDir);
+    }
+    catch {
+        return undefined;
+    }
+};
 const primaryOf = (manifest) => manifest.skills.find((skill) => skill.primary === true) ?? manifest.skills[0];
 /**
  * The absolute directory of the primary vendored skill — the base every script
@@ -130,12 +136,12 @@ export function frontmatterModelInvocable(raw) {
     const match = /^disable-model-invocation:[ \t]*(\S+)[ \t]*$/m.exec(raw);
     if (match === null)
         return undefined;
-    return !TRUTHY.has(match[1].toLowerCase());
+    return !isTruthyFlag(match[1]);
 }
 /**
  * Absolute paths of the files the model may want to read.
  */
-export function skillIndex(skill, skillDir) {
+function skillIndex(skill, skillDir) {
     const absolute = (paths) => (paths ?? []).map((path) => join(skillDir, ...path.split('/')).replaceAll('\\', '/'));
     return {
         references: absolute(skill.references),
@@ -166,7 +172,7 @@ const indexSection = (skill, skillDir) => {
  * @param skill - the manifest entry
  * @param skillDir - absolute skill directory
  */
-export function renderSkillBody(raw, skill, skillDir) {
+function renderSkillBody(raw, skill, skillDir) {
     const directory = skillDir.replaceAll('\\', '/');
     const stripped = stripFrontmatter(raw, skill.bodyStart);
     const body = stripped.replaceAll('<skill>', directory);
@@ -199,7 +205,7 @@ const summaryOf = (skill, skillDir, cfg, modelInvocable) => ({
 const readModelInvocable = async (skillDir, skill) => {
     try {
         const raw = await readFile(join(skillDir, 'SKILL.md'), 'utf8');
-        return frontmatterModelInvocable(raw) ?? skill.modelInvocable !== false;
+        return modelInvocableOf(raw, skill);
     }
     catch {
         // The manifest default stands when the file cannot be read; get() reports
@@ -207,6 +213,7 @@ const readModelInvocable = async (skillDir, skill) => {
         return skill.modelInvocable !== false;
     }
 };
+const modelInvocableOf = (raw, skill) => frontmatterModelInvocable(raw) ?? skill.modelInvocable !== false;
 /**
  * Build the provider the registry calls.
  *
@@ -219,13 +226,9 @@ export function createSkillProvider(cfg, control, skillsDir = SKILLS_DIR) {
         name: PROVIDER_NAME,
         async list(options = {}) {
             throwIfAborted(control?.signal, options.signal);
-            let manifest;
-            try {
-                manifest = await loadManifest(skillsDir);
-            }
-            catch {
+            const manifest = await tryLoadManifest(skillsDir);
+            if (manifest === undefined)
                 return { candidates: [], complete: false };
-            }
             const ordered = [...manifest.skills].sort((a, b) => Number(b.primary === true) - Number(a.primary === true));
             const candidates = [];
             let secondary = 0;
@@ -243,13 +246,9 @@ export function createSkillProvider(cfg, control, skillsDir = SKILLS_DIR) {
         },
         async get(candidate, options = {}) {
             throwIfAborted(control?.signal, options.signal);
-            let manifest;
-            try {
-                manifest = await loadManifest(skillsDir);
-            }
-            catch {
+            const manifest = await tryLoadManifest(skillsDir);
+            if (manifest === undefined)
                 return undefined;
-            }
             const locator = candidate?.locator;
             const skill = manifest.skills.find((entry) => entry.dir === locator?.dir && entry.treeHash === locator.treeHash);
             if (skill === undefined || candidate.name !== servedName(cfg, skill))
@@ -262,7 +261,7 @@ export function createSkillProvider(cfg, control, skillsDir = SKILLS_DIR) {
             catch {
                 return undefined;
             }
-            const summary = summaryOf(skill, skillDir, cfg, frontmatterModelInvocable(raw) ?? skill.modelInvocable !== false);
+            const summary = summaryOf(skill, skillDir, cfg, modelInvocableOf(raw, skill));
             const definition = {
                 ...summary,
                 content: renderSkillBody(raw, skill, skillDir),

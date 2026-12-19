@@ -12,8 +12,8 @@ import { join } from 'node:path'
 export const DEFAULT_SKILL_NAME = 'dsh-taste'
 export const DEFAULT_COPYWRITING_SKILL_NAME = 'taste-copywriting'
 export const DEFAULT_RANK = 380
-export const DEFAULT_TIMEOUT_MS = 300000
-export const DEFAULT_GRACE_MS = 10000
+const DEFAULT_TIMEOUT_MS = 300000
+const DEFAULT_GRACE_MS = 10000
 
 const SKILL_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const MAX_SKILL_NAME = 64

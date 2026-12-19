@@ -34,7 +34,7 @@ export interface PluginContext {
   on(event: 'dispose', listener: () => void): unknown
 }
 
-export interface ActivationDeps {
+interface ActivationDeps {
   readonly defineTool: DefineTool
   readonly skillDir?: string
 }
