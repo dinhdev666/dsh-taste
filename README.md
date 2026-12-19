@@ -38,7 +38,7 @@ and build tools; the packed plugin runs plain JavaScript from `dist/`.
 | `features/` | this project | First-party features and skills, one directory each |
 | `locale/` | this project | Plugin Manager display metadata, one file per language |
 | `skills/` | upstream | Generated vendored tree — never hand-edited |
-| `scripts/vendor.ts` | this project | Re-vendors `skills/` and detects drift |
+| `scripts/` | this project | Vendors `skills/`, detects drift, and validates commit messages |
 | `test/` | this project | TypeScript `node:test` suite, no network and no browser by default |
 | `icon.svg` | this project | The Plugin Manager icon, matching the default DSH plugin artwork |
 
@@ -131,7 +131,8 @@ script:
 | `look.mjs` | `0` ok, `1` layout breakage or failed task step, `2` incomplete run |
 
 Tools report the state word and append `[exit code: N]`; only a spawn failure, a
-timeout, a usage exit or an unrecognized code is treated as an error.
+timeout, an `ERROR` state, an aborted run, a usage exit or an unrecognized code
+is treated as an error.
 
 ## Configuration
 
@@ -157,15 +158,17 @@ Override the bundle row in the profile's `cordis.patch.yml`:
 - **`copywritingSkillName`** defaults to `taste-copywriting`; both aliases must
   be distinct kebab-case names. Every other vendored skill keeps its upstream
   frontmatter name.
-- **`nodePath`** defaults to `DSH_NODE_EXECUTABLE`, then the harness's own
-  interpreter. The runner sets `ELECTRON_RUN_AS_NODE=1` on the child, because in
-  the packaged app `process.execPath` is the harness executable.
+- **`nodePath`** resolves from the config value, then `DSH_TASTE_NODE`, then
+  `DSH_NODE_EXECUTABLE`, then the harness's own interpreter. The runner sets
+  `ELECTRON_RUN_AS_NODE=1` on the child, because in the packaged app
+  `process.execPath` is the harness executable.
 - **`chromePath`** is exported to the scripts as `CHROME_PATH`; without it
   upstream's own detection runs.
 - **`stateDir`** defaults to `$DSH_TASTE_STATE`, then `$DSH_HOME/dsh-taste`, then
   `~/.dsh/dsh-taste`. The runner exports it as `TASTE_SKILL_RECENT` and
   `TASTE_SKILL_TMP` so upstream 2.6 never writes its recent deals or browser
-  scratch files into the installed package.
+  scratch files into the installed package. Pre-set `TASTE_SKILL_RECENT` and
+  `TASTE_SKILL_TMP` values take precedence over those defaults.
 
 ## Requirements
 
@@ -230,7 +233,7 @@ so the same bytes and the same `treeHash` come out on Windows and Linux.
 
 ```bash
 pnpm install                     # installs TypeScript, tsx and @types/node only
-pnpm build                       # tsc: lib/*.ts -> dist/*.js
+pnpm build                       # tsc: lib/**/*.ts -> dist/**/*.js
 pnpm typecheck                   # strict type check of lib, scripts and tests
 pnpm test                        # builds, then runs the offline TypeScript suite
 TASTE_BROWSER_TESTS=1 pnpm test  # adds the headless-Chrome test (slow, needs Chrome)
@@ -240,9 +243,10 @@ pnpm check:commits --range main..HEAD   # commit standard
 
 All first-party source lives in TypeScript: `lib/`, `scripts/` and `test/`.
 The only JavaScript the project ships is compiled `dist/` plus upstream's
-untouched `.mjs` files under `skills/`. `dist/` is committed so a Git install
-works without a build step on the user's machine; run `pnpm build` after
-changing `lib/`. `skills/` is generated — see [NOTICE.md](NOTICE.md).
+untouched JavaScript files under `skills/` (`.mjs`, `.js`, and so on). `dist/`
+is committed so a Git install works without a build step on the user's machine;
+run `pnpm build` after changing `lib/`. `skills/` is generated — see
+[NOTICE.md](NOTICE.md).
 
 ## License and attribution
 

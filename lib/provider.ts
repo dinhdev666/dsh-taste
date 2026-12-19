@@ -21,7 +21,6 @@
 
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type {
   SkillCandidate,
   SkillDefinition,
@@ -29,14 +28,12 @@ import type {
   SkillSummary,
 } from '@deepseek-ai/dsh-skill'
 import type { PluginConfig } from './config.js'
+import { isTruthyFlag } from './frontmatter.js'
+import { SKILLS_DIR } from './paths.js'
 
 export const PROVIDER_NAME = 'taste-provider'
-export const SKILLS_DIR = fileURLToPath(new URL('../skills/', import.meta.url))
-export const MANIFEST_PATH = join(SKILLS_DIR, 'taste.manifest.json')
 
-const TRUTHY = new Set(['true', '1', 'yes', 'on'])
-
-export interface ManifestSource {
+interface ManifestSource {
   readonly id: string
   readonly repo: string
   readonly ref: string
@@ -45,7 +42,7 @@ export interface ManifestSource {
   readonly license?: string | null
 }
 
-export interface ManifestSkill {
+interface ManifestSkill {
   readonly dir: string
   readonly name: string
   readonly description: string
@@ -74,13 +71,13 @@ export interface Manifest {
 }
 
 /** The subset of the registry lifecycle control this provider uses. */
-export interface ProviderControl {
+interface ProviderControl {
   readonly signal?: AbortSignal
   readonly invalidate?: () => void
 }
 
 /** Concrete provider shape returned here; assignable to DSH's `SkillProvider`. */
-export interface TasteSkillProvider {
+interface TasteSkillProvider {
   readonly name: string
   list(options?: SkillLookupOptions): Promise<{ readonly candidates: SkillCandidate[]; readonly complete: boolean }>
   get(candidate: SkillCandidate, options?: SkillLookupOptions): Promise<SkillDefinition | undefined>
@@ -152,6 +149,14 @@ const loadManifest = async (skillsDir: string): Promise<Manifest> => {
   return manifest
 }
 
+const tryLoadManifest = async (skillsDir: string): Promise<Manifest | undefined> => {
+  try {
+    return await loadManifest(skillsDir)
+  } catch {
+    return undefined
+  }
+}
+
 const primaryOf = (manifest: Manifest): ManifestSkill =>
   manifest.skills.find((skill) => skill.primary === true) ?? manifest.skills[0] as ManifestSkill
 
@@ -198,11 +203,11 @@ export function stripFrontmatter(raw: string, bodyStart: number): string {
 export function frontmatterModelInvocable(raw: string): boolean | undefined {
   const match = /^disable-model-invocation:[ \t]*(\S+)[ \t]*$/m.exec(raw)
   if (match === null) return undefined
-  return !TRUTHY.has((match[1] as string).toLowerCase())
+  return !isTruthyFlag(match[1] as string)
 }
 
 /** Absolute paths and service files the model may want to read or run. */
-export interface SkillIndex {
+interface SkillIndex {
   readonly references: string[]
   readonly scripts: string[]
   readonly subskills: string[]
@@ -212,7 +217,7 @@ export interface SkillIndex {
 /**
  * Absolute paths of the files the model may want to read.
  */
-export function skillIndex(skill: ManifestSkill, skillDir: string): SkillIndex {
+function skillIndex(skill: ManifestSkill, skillDir: string): SkillIndex {
   const absolute = (paths: readonly string[] | undefined): string[] =>
     (paths ?? []).map((path) => join(skillDir, ...path.split('/')).replaceAll('\\', '/'))
   return {
@@ -245,7 +250,7 @@ const indexSection = (skill: ManifestSkill, skillDir: string): string => {
  * @param skill - the manifest entry
  * @param skillDir - absolute skill directory
  */
-export function renderSkillBody(raw: string, skill: ManifestSkill, skillDir: string): string {
+function renderSkillBody(raw: string, skill: ManifestSkill, skillDir: string): string {
   const directory = skillDir.replaceAll('\\', '/')
   const stripped = stripFrontmatter(raw, skill.bodyStart)
   const body = stripped.replaceAll('<skill>', directory)
@@ -285,13 +290,16 @@ const summaryOf = (
 const readModelInvocable = async (skillDir: string, skill: ManifestSkill): Promise<boolean> => {
   try {
     const raw = await readFile(join(skillDir, 'SKILL.md'), 'utf8')
-    return frontmatterModelInvocable(raw) ?? skill.modelInvocable !== false
+    return modelInvocableOf(raw, skill)
   } catch {
     // The manifest default stands when the file cannot be read; get() reports
     // the skill as unloadable instead.
     return skill.modelInvocable !== false
   }
 }
+
+const modelInvocableOf = (raw: string, skill: ManifestSkill): boolean =>
+  frontmatterModelInvocable(raw) ?? skill.modelInvocable !== false
 
 /**
  * Build the provider the registry calls.
@@ -310,12 +318,8 @@ export function createSkillProvider(
 
     async list(options: SkillLookupOptions = {}) {
       throwIfAborted(control?.signal, options.signal)
-      let manifest: Manifest
-      try {
-        manifest = await loadManifest(skillsDir)
-      } catch {
-        return { candidates: [], complete: false }
-      }
+      const manifest = await tryLoadManifest(skillsDir)
+      if (manifest === undefined) return { candidates: [], complete: false }
       const ordered = [...manifest.skills].sort(
         (a, b) => Number(b.primary === true) - Number(a.primary === true),
       )
@@ -336,12 +340,8 @@ export function createSkillProvider(
 
     async get(candidate: SkillCandidate, options: SkillLookupOptions = {}) {
       throwIfAborted(control?.signal, options.signal)
-      let manifest: Manifest
-      try {
-        manifest = await loadManifest(skillsDir)
-      } catch {
-        return undefined
-      }
+      const manifest = await tryLoadManifest(skillsDir)
+      if (manifest === undefined) return undefined
       const locator = candidate?.locator as { dir?: unknown; treeHash?: unknown } | undefined
       const skill = manifest.skills.find(
         (entry) => entry.dir === locator?.dir && entry.treeHash === locator.treeHash,
@@ -358,7 +358,7 @@ export function createSkillProvider(
         skill,
         skillDir,
         cfg,
-        frontmatterModelInvocable(raw) ?? skill.modelInvocable !== false,
+        modelInvocableOf(raw, skill),
       )
       const definition: SkillDefinition = {
         ...summary,

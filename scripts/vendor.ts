@@ -20,6 +20,8 @@ import { createHash } from 'node:crypto'
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { errorMessage } from '../lib/errors.js'
+import { isTruthyFlag } from '../lib/frontmatter.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const SKILLS_DIR = join(ROOT, 'skills')
@@ -35,13 +37,13 @@ const TEXT_EXTENSIONS = new Set([
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
-export interface FileEntry {
+interface FileEntry {
   readonly path: string
   readonly bytes: number
   readonly hash: string
 }
 
-export interface VendorSource {
+interface VendorSource {
   readonly id: string
   readonly repo: string
   readonly ref: string
@@ -51,24 +53,24 @@ export interface VendorSource {
   readonly license?: string
 }
 
-export interface VendorConfig {
+interface VendorConfig {
   readonly schemaVersion?: number
   readonly sources: readonly VendorSource[]
   readonly skip?: Readonly<Record<string, string>>
 }
 
-export interface Frontmatter {
+interface Frontmatter {
   readonly data: Record<string, string>
   readonly bodyStart: number
 }
 
-export interface SkippedSkill {
+interface SkippedSkill {
   readonly dir: string
   readonly name?: string
   readonly reason: string
 }
 
-export interface BuiltSkill {
+interface BuiltSkill {
   readonly dir: string
   readonly name: string
   readonly description: string
@@ -86,12 +88,12 @@ export interface BuiltSkill {
   readonly tools: readonly string[]
 }
 
-export interface BuildEntriesResult {
+interface BuildEntriesResult {
   readonly skills: BuiltSkill[]
   readonly skipped: SkippedSkill[]
 }
 
-export interface DriftOptions {
+interface DriftOptions {
   readonly skillsDir?: string
   readonly manifestPath?: string
   readonly lockPath?: string
@@ -124,11 +126,10 @@ interface ManifestFile {
 export async function walkFiles(root: string): Promise<FileEntry[]> {
   const out: FileEntry[] = []
   const visit = async (dir: string, prefix: string): Promise<void> => {
-    const entries = await readdir(dir, { withFileTypes: true })
-    const names = entries.map((entry) => entry.name).sort(byCodePoint)
-    for (const name of names) {
-      const entry = entries.find((candidate) => candidate.name === name)
-      if (entry === undefined) continue
+    const entries = (await readdir(dir, { withFileTypes: true }))
+      .sort((a, b) => byCodePoint(a.name, b.name))
+    for (const entry of entries) {
+      const { name } = entry
       const full = join(dir, name)
       const rel = prefix === '' ? name : `${prefix}/${name}`
       if (entry.isDirectory()) {
@@ -234,8 +235,6 @@ export async function copyTree(from: string, to: string): Promise<void> {
   await cp(from, to, { recursive: true, force: true })
 }
 
-const TRUTHY = new Set(['true', '1', 'yes', 'on'])
-
 /**
  * Resolve the pinned commit for a source ref.
  *
@@ -281,6 +280,12 @@ const resourcePaths = (files: readonly FileEntry[], prefix: string): string[] =>
   .filter((path) => path.startsWith(`${prefix}/`) && (prefix !== 'scripts' || /^scripts\/[^/]+\.mjs$/.test(path)))
   .sort(byCodePoint)
 
+const skillDirectories = async (root: string): Promise<string[]> =>
+  (await readdir(root, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort(byCodePoint)
+
 /**
  * Build the manifest + lock entries for the skill directories of one source.
  *
@@ -288,15 +293,13 @@ const resourcePaths = (files: readonly FileEntry[], prefix: string): string[] =>
  * `tools/*.mjs` utilities; both are recorded so the served skill index names
  * real paths instead of making the model guess.
  */
-export async function buildEntries(
+async function buildEntries(
   sourceSkillsDir: string,
   source: VendorSource,
   skip: Readonly<Record<string, string>> = {},
+  directories?: readonly string[],
 ): Promise<BuildEntriesResult> {
-  const entries = (await readdir(sourceSkillsDir, { withFileTypes: true }))
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort(byCodePoint)
+  const entries = directories ?? await skillDirectories(sourceSkillsDir)
   const skills: BuiltSkill[] = []
   const skipped: SkippedSkill[] = []
   for (const dir of entries) {
@@ -332,7 +335,7 @@ export async function buildEntries(
       name: data.name,
       description: data.description ?? '',
       whenToUse: data.whenToUse ?? data['when-to-use'] ?? null,
-      modelInvocable: !TRUTHY.has((data['disable-model-invocation'] ?? 'false').toLowerCase()),
+      modelInvocable: !isTruthyFlag(data['disable-model-invocation'] ?? 'false'),
       userInvocable: (data['user-invocable'] ?? 'true').toLowerCase() !== 'false',
       bodyStart,
       primary: dir === source.primary,
@@ -442,7 +445,7 @@ async function runCheck(): Promise<number> {
  *
  * @returns process exit code
  */
-export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
+async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
   if (argv.includes('--check')) {
     return runCheck()
   }
@@ -469,12 +472,9 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
         license: source.license ?? null,
       })
       const sourceSkillsDir = join(clone, source.skillsDir)
-      const found = (await readdir(sourceSkillsDir, { withFileTypes: true }))
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name)
-        .sort(byCodePoint)
+      const found = await skillDirectories(sourceSkillsDir)
       upstreamDirs.push(...found)
-      const built = await buildEntries(sourceSkillsDir, source, config.skip ?? {})
+      const built = await buildEntries(sourceSkillsDir, source, config.skip ?? {}, found)
       for (const skill of built.skills) skills.push({ ...skill, source: source.id })
       skipped.push(...built.skipped)
 
@@ -513,7 +513,7 @@ const invokedDirectly = process.argv[1] !== undefined
   && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (invokedDirectly) {
   main().then((code) => { process.exitCode = code }, (error: unknown) => {
-    console.error(error instanceof Error ? error.message : String(error))
+    console.error(errorMessage(error))
     process.exitCode = 1
   })
 }

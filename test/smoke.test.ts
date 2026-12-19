@@ -1,49 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn as nodeSpawn } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { resolveConfig } from '../lib/config.js'
 import { createRunner } from '../lib/exec.js'
-import type { ScriptSpawnSpec } from '../lib/exec.js'
-
-const seamSpawn = (spec: ScriptSpawnSpec) => {
-  const child = nodeSpawn(spec.argv[0], spec.argv.slice(1), {
-    cwd: spec.cwd,
-    env: { ...process.env, ...spec.env },
-    signal: spec.signal,
-  })
-  const collect = (stream: NodeJS.ReadableStream, cap: number) => {
-    let text = ''
-    let truncated = false
-    stream.on('data', (chunk: Buffer | string) => {
-      text += String(chunk)
-      if (text.length > cap) {
-        text = text.slice(-cap)
-        truncated = true
-      }
-    })
-    return { readFrom: () => ({ text, nextOffset: text.length, lossy: truncated }) }
-  }
-  child.stdout.setEncoding('utf8')
-  child.stderr.setEncoding('utf8')
-  return {
-    collected: {
-      stdout: collect(child.stdout, spec.stdio.stdout.maxBytes),
-      stderr: collect(child.stderr, spec.stdio.stderr.maxBytes),
-    },
-    done: new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
-      child.on('error', (error) => {
-        if (error.name === 'AbortError') return
-        reject(error)
-      })
-      child.on('close', (exitCode, signal) => resolve({ exitCode, signal }))
-    }),
-    terminate: () => child.kill(),
-  }
-}
+import { seamSpawn } from './helpers/subprocess.js'
 
 const cwd = fileURLToPath(new URL('..', import.meta.url))
 const stateDir = join(tmpdir(), 'dsh-taste-smoke-state')

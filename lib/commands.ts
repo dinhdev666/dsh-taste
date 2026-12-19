@@ -10,11 +10,14 @@
  */
 
 import type { CommandDefinition, CommandInvocation } from '@deepseek-ai/dsh-commands'
+import { errorMessage } from './errors.js'
+import { SPECS } from './tool-specs.js'
+import type { ToolSpec } from './tool-specs.js'
 
 const GATE_HINT = '<page or URL> [--start <page or URL>] [--root <dir>] [--kind <kind>] [--rounds <n>] [--quick] [--done "<words>"] [--json]'
 const LINT_HINT = '<file or directory…> [--kind <kind>] [--category "<what is sold>"] [--year <year>] [--json]'
 
-export interface CommandTool {
+interface CommandTool {
   readonly name: string
   execute(args: Record<string, unknown>, exec: { signal?: AbortSignal; agent?: unknown }): Promise<any>
   readonly output: {
@@ -22,7 +25,7 @@ export interface CommandTool {
   }
 }
 
-export interface CommandDeps {
+interface CommandDeps {
   readonly tools: readonly CommandTool[]
 }
 
@@ -127,6 +130,18 @@ const renderText = (tool: CommandTool, args: unknown, value: unknown): string =>
     : ''))
   .join('\n')
 
+const flagsOf = (spec: ToolSpec): { booleans: string[]; values: string[] } => {
+  const booleans: string[] = []
+  const values: string[] = []
+  for (const field of Object.values(spec.fields)) {
+    if (field.flag === undefined) continue
+    const name = field.flag.slice(2)
+    if (field.value === undefined) booleans.push(name)
+    else values.push(name)
+  }
+  return { booleans, values }
+}
+
 const handlerFor = (tool: CommandTool, build: (raw: string) => ParsedBuild) =>
   async (invocation: CommandInvocation): Promise<{ kind: 'success'; text: string } | { kind: 'error'; text: string }> => {
     try {
@@ -135,7 +150,7 @@ const handlerFor = (tool: CommandTool, build: (raw: string) => ParsedBuild) =>
       const value = await tool.execute(args ?? {}, { signal: invocation.signal, agent: invocation.agent })
       return { kind: resultKind(value), text: renderText(tool, args ?? {}, value) }
     } catch (error) {
-      return { kind: 'error', text: error instanceof Error ? error.message : String(error) }
+      return { kind: 'error', text: errorMessage(error) }
     }
   }
 
@@ -149,6 +164,8 @@ export function buildCommands({ tools }: CommandDeps): CommandDefinition[] {
   if (gate === undefined || lint === undefined) {
     throw new Error('dsh-taste: the gate and lint tools must exist before the commands')
   }
+  const gateFlags = flagsOf(SPECS.taste_gate!)
+  const lintFlags = flagsOf(SPECS.taste_copy_lint!)
 
   return [
     {
@@ -156,11 +173,7 @@ export function buildCommands({ tools }: CommandDeps): CommandDefinition[] {
       description: 'Arm a build or run the finish gate on a page and print its conclusion: PASS, FAIL, OPEN, SETUP, ERROR, OFF or DONE.',
       input: { hint: GATE_HINT },
       handler: handlerFor(gate, (raw) => {
-        const { flags, rest } = parseFlags(
-          splitArgs(raw),
-          ['new', 'quick', 'json'],
-          ['start', 'root', 'kind', 'category', 'primary', 'rounds', 'done', 'profile'],
-        )
+        const { flags, rest } = parseFlags(splitArgs(raw), gateFlags.booleans, gateFlags.values)
         const target = rest[0]
         // `gate.mjs --done "<words>"` closes a build, and `--start <page>`
         // arms one; both are valid calls with no positional page.
@@ -175,7 +188,7 @@ export function buildCommands({ tools }: CommandDeps): CommandDefinition[] {
       description: 'Static copy scan before rendering: slop words, residue, device budgets and [NEED] placeholders, with file:line.',
       input: { hint: LINT_HINT },
       handler: handlerFor(lint, (raw) => {
-        const { flags, rest } = parseFlags(splitArgs(raw), ['json'], ['kind', 'year', 'category'])
+        const { flags, rest } = parseFlags(splitArgs(raw), lintFlags.booleans, lintFlags.values)
         if (rest.length === 0) return { error: `Usage: /taste-lint ${LINT_HINT}` }
         return { args: { targets: rest, ...flags } }
       }),

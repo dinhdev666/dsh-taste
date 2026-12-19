@@ -22,7 +22,7 @@ copyright Leonxlnx, licensed MIT. The exact revision is the commit recorded in
 
 Anything a consumer needs beyond upstream's own text — resolving the `<skill>`
 directory token, the file index, the Claude-Code hook block — is applied at
-serve time in `lib/provider.js`, so the vendored bytes stay identical to
+serve time in `lib/provider.ts`, so the vendored bytes stay identical to
 upstream.
 
 ## First-party content

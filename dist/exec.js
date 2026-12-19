@@ -13,11 +13,11 @@
  * content, so the runner redirects those paths into writable plugin state.
  */
 import { basename, isAbsolute, join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { errorMessage } from './errors.js';
+import { SKILLS_DIR } from './paths.js';
 import { skillDirectory } from './provider.js';
-export const SKILLS_DIR = fileURLToPath(new URL('../skills/', import.meta.url));
-export const DEFAULT_MAX_STDOUT_BYTES = 8 * 1024 * 1024;
-export const DEFAULT_MAX_STDERR_BYTES = 2 * 1024 * 1024;
+const DEFAULT_MAX_STDOUT_BYTES = 8 * 1024 * 1024;
+const DEFAULT_MAX_STDERR_BYTES = 2 * 1024 * 1024;
 const SPILL_FACTOR = 8;
 /** Exit code → state, for scripts whose vocabulary the design pins. */
 const EXIT_STATES = {
@@ -100,7 +100,7 @@ const readCollected = (reader) => {
 /**
  * Environment that keeps upstream 2.6 state out of the installed package.
  */
-export function stateEnvironment(cfg) {
+function stateEnvironment(cfg) {
     const ambientRecent = process.env.TASTE_SKILL_RECENT?.trim();
     const ambientTmp = process.env.TASTE_SKILL_TMP?.trim();
     return {
@@ -129,21 +129,7 @@ export function createRunner(cfg, spawn, options = {}) {
         skillDir ??= await skillDirectory(SKILLS_DIR);
         return skillDir;
     };
-    const failure = (request, scriptPath, message, started) => ({
-        ok: false,
-        state: 'SPAWN_FAILED',
-        script: scriptPath,
-        argv: [scriptPath, ...(request.args ?? [])],
-        exitCode: null,
-        signal: null,
-        timedOut: false,
-        spawnFailed: true,
-        stdout: '',
-        stderr: message,
-        truncated: false,
-        spillPath: undefined,
-        durationMs: Date.now() - started,
-    });
+    const failure = (request, scriptPath, message, started) => failureResult(scriptPath, [scriptPath, ...(request.args ?? [])], message, Date.now() - started);
     return {
         async run(request) {
             const started = Date.now();
@@ -152,7 +138,7 @@ export function createRunner(cfg, spawn, options = {}) {
                 scriptPath = resolveScriptPath(await baseDir(), request.script);
             }
             catch (error) {
-                return failure(request, scriptPath, error.message, started);
+                return failure(request, scriptPath, errorMessage(error), started);
             }
             const deadlineMs = request.timeoutMs ?? cfg.timeoutMs;
             const deadline = AbortSignal.timeout(deadlineMs);
@@ -180,14 +166,14 @@ export function createRunner(cfg, spawn, options = {}) {
                 handle = spawn(spec);
             }
             catch (error) {
-                return failure(request, scriptPath, error instanceof Error ? error.message : String(error), started);
+                return failure(request, scriptPath, errorMessage(error), started);
             }
             let outcome;
             try {
                 outcome = await handle.done;
             }
             catch (error) {
-                return failure(request, scriptPath, error instanceof Error ? error.message : String(error), started);
+                return failure(request, scriptPath, errorMessage(error), started);
             }
             const stdout = readCollected(handle.collected?.stdout);
             const stderr = readCollected(handle.collected?.stderr);
@@ -212,5 +198,27 @@ export function createRunner(cfg, spawn, options = {}) {
                 durationMs: Date.now() - started,
             };
         },
+    };
+}
+/**
+ * The result of a run that could not start or could not be awaited.
+ *
+ * @param argv - the argv reported to the caller; the absent executable is not included
+ */
+export function failureResult(script, argv, message, durationMs = 0) {
+    return {
+        ok: false,
+        state: 'SPAWN_FAILED',
+        script,
+        argv,
+        exitCode: null,
+        signal: null,
+        timedOut: false,
+        spawnFailed: true,
+        stdout: '',
+        stderr: message,
+        truncated: false,
+        spillPath: undefined,
+        durationMs,
     };
 }
