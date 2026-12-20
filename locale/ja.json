@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Taste",
-    "description": "taste-skill 2.6 を同梱します。デザインスキルと独立した Taste Copywriting スキルが、参照ドキュメント、スクリプト、ツール、アセットとともにパッケージから提供されます。デザインワークフローは taste_status、taste_start、taste_style、taste_copy_lint、taste_motion_lint、taste_consistency、taste_inspect、taste_rates、taste_lineup、taste_gate、taste_shoot、taste_look、taste_run で実行し、/taste-gate と /taste-lint はモデルのターンを消費せずに検査します。パッケージには上流 v2.6 のサンプルと、ラインナップおよびモーション確認用のオフラインビューアも含まれます。/dsh-taste または /taste-copywriting を読み込んでください。ブラウザ検査には Chrome、Edge、Chromium が必要です。スクリプトはセッションの作業ディレクトリで動作し、書き込み可能な状態をそこにある .taste-skill/ に保存します。一部はフォント、アイコン、写真をネットワークから取得します。"
+    "description": "taste-skill 2.6 を同梱します。デザインスキルと独立した Taste Copywriting スキルが、参照ドキュメント、スクリプト、ツール、アセットとともにパッケージから提供されます。デザインワークフローは taste_status、taste_start、taste_style、taste_copy_lint、taste_motion_lint、taste_consistency、taste_inspect、taste_rates、taste_lineup、taste_gate、taste_shoot、taste_look、taste_perf、taste_run で実行し、/taste-gate と /taste-lint はモデルのターンを消費せずに検査します。パッケージには上流 v2.6 のサンプルと、ラインナップおよびモーション確認用のオフラインビューアも含まれます。/dsh-taste または /taste-copywriting を読み込んでください。ブラウザ検査には Chrome、Edge、Chromium が必要です。スクリプトはセッションの作業ディレクトリで動作し、書き込み可能な状態をそこにある .taste-skill/ に保存します。一部はフォント、アイコン、写真をネットワークから取得します。 taste_status に verify: true を渡すと、オフラインでインストールを検査できます。"
   }
 }

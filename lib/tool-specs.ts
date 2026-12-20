@@ -338,4 +338,20 @@ export const SPECS: Readonly<Record<string, ToolSpec>> = {
       args: ARGS_FIELD,
     },
   },
+  taste_perf: {
+    script: 'scripts/perf.mjs',
+    timeoutMs: 900000,
+    description: 'Run the built-page performance check in headless Chrome: bytes, requests, fonts, images, WebGL contexts, long tasks, FCP, LCP, layout shift and scroll smoothness against references/perf.md. Reports PASS, WARN or FAIL; a reported FAIL is a conclusion, not a tool crash.',
+    positional: ['target'],
+    fields: {
+      target: { type: 'string', required: true, description: 'Page, folder or local URL to measure.' },
+      profile: { type: 'string', flag: '--profile', value: 'string', description: 'Chrome profile directory, in the OS temp folder or the project .taste-skill; upstream chooses one by default.' },
+      json: { type: 'string', flag: '--json', value: 'string', description: 'Write the full result as JSON to this file and print nothing else.' },
+      w: { type: 'array', items: { type: 'string' }, flag: '--w', value: 'string', repeat: true, description: 'Viewport width to measure; repeat for more widths (default 1440 and 390).' },
+      runs: { type: 'number', flag: '--runs', value: 'number', description: 'Loads per timing median, default 3.' },
+      port: { type: 'number', flag: '--port', value: 'number', description: 'First local port to try; the script also uses the nine after it.' },
+      root: { type: 'string', flag: '--root', value: 'string', description: 'Serve this folder instead of the page folder.' },
+      args: ARGS_FIELD,
+    },
+  },
 }

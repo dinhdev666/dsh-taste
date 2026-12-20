@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveConfig } from '../lib/config.js'
@@ -30,12 +31,13 @@ const textOf = (tool: any, value: unknown): string => tool.output.render({}, val
   .map((block: any) => block.text)
   .join('\n')
 
-test('all thirteen tools are built, named and serialized', () => {
+test('all fourteen tools are built, named and serialized', () => {
   const built = tools()
-  assert.equal(built.length, 13)
+  assert.equal(built.length, 14)
   assert.deepEqual(built.map((t) => t.name), [...TOOL_NAMES])
   assert.equal(TOOL_NAMES.includes('taste_style' as any), true)
   assert.equal(TOOL_NAMES.includes('taste_look' as any), true)
+  assert.equal(TOOL_NAMES.includes('taste_perf' as any), true)
   for (const name of ['taste_motion_lint', 'taste_inspect', 'taste_rates', 'taste_lineup']) {
     assert.equal(TOOL_NAMES.includes(name as any), true)
   }
@@ -62,6 +64,7 @@ test('required parameters are declared required', () => {
   assert.equal(byName.taste_lineup.parameters.reports.required, true)
   assert.equal(byName.taste_look.parameters.target.required, undefined)
   assert.equal(byName.taste_rates.parameters.input.required, undefined)
+  assert.equal(byName.taste_perf.parameters.target.required, true)
   assert.equal(byName.taste_run.parameters.script.required, true)
   assert.equal(byName.taste_run.parameters.args.required, true)
 })
@@ -168,6 +171,27 @@ test('argv shapes for latest start, gate, inspect, rates, motion lint and lineup
   assert.equal(seen.some((request) => request.scope === 'package' && request.script !== 'tools/lineup.mjs'), false)
 })
 
+test('argv shape for taste_perf carries the typed flags', async () => {
+  const seen: any[] = []
+  const spy = {
+    run: async (request: any) => {
+      seen.push(request)
+      return { ...(await runner.run(request)), argv: request.args }
+    },
+  }
+  const built: any[] = buildTools(CFG, spy, { defineTool, resolveCwd: async () => '/work' })
+  const perf = built.find((tool) => tool.name === 'taste_perf')
+  await perf.execute({
+    target: 'dist/index.html', profile: 'chrome-profile', json: 'out/perf.json',
+    w: ['1440', '390'], runs: 3, port: 5750, root: 'dist',
+  }, {})
+  assert.equal(seen[0].script, 'scripts/perf.mjs')
+  assert.deepEqual(seen[0].args, [
+    'dist/index.html', '--profile', 'chrome-profile', '--json', 'out/perf.json',
+    '--w', '1440', '--w', '390', '--runs', '3', '--port', '5750', '--root', 'dist',
+  ])
+})
+
 test('render reports state, exit code, stdout and the findings note', async () => {
   const gate = tools().find((t) => t.name === 'taste_gate')
   const value = await gate.execute({ target: 'index.html' }, {})
@@ -224,6 +248,7 @@ test('taste_status reports the interpreter, vendored commit and both skills', as
   assert.equal(value.skills[1].primary, false)
   assert.deepEqual(value.extras.map((extra: any) => extra.to), ['tools', 'examples/v2.6'])
   assert.equal(value.replayPath.endsWith(join('tools', 'replay.html')), true)
+  assert.equal(value.stateDir, CFG.stateDir)
   const text = textOf(status, value)
   assert.match(text, /node/i)
   assert.match(text, /^DSH Taste \d+\.\d+\.\d+/)
@@ -231,6 +256,53 @@ test('taste_status reports the interpreter, vendored commit and both skills', as
   assert.match(text, /taste-copywriting at /)
   assert.match(text, /upstream extras:[\s\S]*tools at /)
   assert.match(text, /motion review viewer: .*replay\.html/)
+  assert.match(text, /state: .*dsh-taste/)
+  assert.equal(value.diagnostics, null)
+})
+
+test('taste_status honours an executable CHROME_PATH from the environment', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'taste-chrome-'))
+  const fake = join(dir, process.platform === 'win32' ? 'chrome.exe' : 'chrome')
+  await writeFile(fake, process.platform === 'win32' ? 'fake' : '#!/bin/sh\n')
+  if (process.platform !== 'win32') await chmod(fake, 0o755)
+  const previous = process.env.CHROME_PATH
+  process.env.CHROME_PATH = fake
+  try {
+    const status = tools().find((t) => t.name === 'taste_status')
+    const value: any = await status.execute({}, {})
+    assert.equal(value.chromePath, fake)
+  } finally {
+    if (previous === undefined) delete process.env.CHROME_PATH
+    else process.env.CHROME_PATH = previous
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('taste_status verify reports ready and unready installations', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'taste-verify-'))
+  try {
+    const stateDir = join(base, 'state', 'nested')
+    const ready: any = buildTools(resolveConfig({ stateDir }, {}), runner as any, { defineTool })
+      .find((tool) => tool.name === 'taste_status')!
+    const readyValue: any = await ready.execute({ verify: true }, {})
+    assert.equal(readyValue.diagnostics.ok, true)
+    for (const id of ['version', 'skill:taste-skill', 'skill:taste-copywriting', 'extra:tools', 'extra:examples/v2.6', 'state-dir']) {
+      assert.equal(readyValue.diagnostics.checks.some((check: any) => check.id === id && check.ok === true), true, id)
+    }
+    assert.match(textOf(ready, readyValue), /verification:[\s\S]*\[ok\] state-dir[\s\S]*ready/)
+
+    const blocked = join(base, 'not-a-directory')
+    await writeFile(blocked, 'file\n')
+    const unready: any = buildTools(resolveConfig({ stateDir: blocked }, {}), runner as any, { defineTool })
+      .find((tool) => tool.name === 'taste_status')!
+    const unreadyValue: any = await unready.execute({ verify: true }, {})
+    assert.equal(unreadyValue.diagnostics.ok, false)
+    const stateCheck = unreadyValue.diagnostics.checks.find((check: any) => check.id === 'state-dir')
+    assert.equal(stateCheck.ok, false)
+    assert.match(textOf(unready, unreadyValue), /\[fail\] state-dir[\s\S]*not ready/)
+  } finally {
+    await rm(base, { recursive: true, force: true })
+  }
 })
 
 test('taste_status says whether the configured interpreter exists', async () => {

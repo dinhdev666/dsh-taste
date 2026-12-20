@@ -62,6 +62,8 @@ export function parseFlags(tokens, booleanFlags, valueFlags) {
         const name = equals === -1 ? token.slice(2) : token.slice(2, equals);
         const inline = equals === -1 ? undefined : token.slice(equals + 1);
         if (booleanFlags.includes(name)) {
+            if (inline !== undefined)
+                throw new Error(`--${name} does not take a value`);
             flags[name] = true;
             continue;
         }

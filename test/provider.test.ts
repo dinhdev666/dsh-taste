@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cp, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { cp, mkdtemp, mkdir, writeFile, rm, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveConfig } from '../lib/config.js'
@@ -214,7 +214,7 @@ test('the real vendored tree serves both available skills and resolves tokens', 
   for (const name of [
     'taste_style', 'taste_start', 'taste_look', 'taste_copy_lint', 'taste_motion_lint',
     'taste_consistency', 'taste_inspect', 'taste_gate', 'taste_shoot', 'taste_rates',
-    'taste_lineup', 'taste_run',
+    'taste_lineup', 'taste_perf', 'taste_run',
   ]) {
     assert.match(design.content, new RegExp(`\`${name}\``))
   }
@@ -233,4 +233,50 @@ test('frontmatter helpers', () => {
   assert.equal(frontmatterModelInvocable('---\nname: x\n---\n---\ndisable-model-invocation: true\n---\n'), undefined)
   assert.equal(frontmatterModelInvocable('---\ndisable-model-invocation: "true"\n---\n'), false)
   assert.equal(stripFrontmatter('---\na: b\n---\nBODY', 12), 'BODY')
+})
+
+test('a same-size manifest rewrite with preserved mtime invalidates the cache', async () => {
+  const f = await fixture()
+  const manifestPath = join(f.dir, 'taste.manifest.json')
+  const pinned = new Date(1700000000000)
+  await utimes(manifestPath, pinned, pinned)
+  const provider = createSkillProvider(resolveConfig({}, {}), control(), f.dir)
+  const first = (await provider.list({})).candidates[0]!
+  assert.match((await provider.get(first, {}))?.content ?? '', /references\/copy\.md/)
+
+  f.manifest.skills[0]!.references = ['references/misc.md']
+  await writeFile(manifestPath, JSON.stringify(f.manifest))
+  await utimes(manifestPath, pinned, pinned)
+
+  const second = (await provider.list({})).candidates[0]!
+  const served = await provider.get(second, {})
+  assert.match(served?.content ?? '', /references\/misc\.md/)
+  assert.equal(served?.content.includes('references/copy.md'), false)
+  await rm(f.dir, { recursive: true, force: true })
+})
+
+test('unsafe manifest paths make the manifest unusable', async () => {
+  const f = await fixture()
+  const manifestPath = join(f.dir, 'taste.manifest.json')
+  const bad: Array<Record<string, unknown>> = [
+    { dir: '../outside' },
+    { dir: 'nested/dir' },
+    { dir: '..' },
+    { bodyStart: -1 },
+    { references: ['../secret.md'] },
+    { references: ['/etc/passwd'] },
+    { scripts: ['scripts/../../evil.mjs'] },
+    { tools: ['tools\\evil.mjs'] },
+    { subskills: ['C:/evil/SKILL.md'] },
+    { files: -1 },
+  ]
+  for (const patch of bad) {
+    await writeFile(manifestPath, JSON.stringify({
+      ...f.manifest,
+      skills: [{ ...f.manifest.skills[0], ...patch }],
+    }))
+    const provider = createSkillProvider(resolveConfig({}, {}), control(), f.dir)
+    assert.deepEqual(await provider.list({}), { candidates: [], complete: false }, JSON.stringify(patch))
+  }
+  await rm(f.dir, { recursive: true, force: true })
 })

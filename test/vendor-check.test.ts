@@ -12,7 +12,11 @@ async function fixture() {
   await writeFile(join(skillsDir, 'taste-skill', 'SKILL.md'), '---\nname: x\ndescription: d\n---\nbody\n')
   const files = await walkFiles(join(skillsDir, 'taste-skill'))
   const hash = treeHashOf(files)
-  const manifest = { schemaVersion: 1, skills: [{ dir: 'taste-skill', name: 'x', treeHash: hash, primary: true }] }
+  const manifest = {
+    schemaVersion: 1,
+    skills: [{ dir: 'taste-skill', name: 'x', treeHash: hash, primary: true }],
+    extras: [] as Array<Record<string, unknown>>,
+  }
   const lock = {
     schemaVersion: 1,
     sources: [{ id: 's', repo: 'r', ref: 'main', commit: 'a'.repeat(40) }],
@@ -24,7 +28,7 @@ async function fixture() {
   const lockPath = join(root, 'upstream.lock.json')
   await writeFile(manifestPath, JSON.stringify(manifest))
   await writeFile(lockPath, JSON.stringify(lock))
-  return { root, skillsDir, manifestPath, lockPath, lock }
+  return { root, skillsDir, manifestPath, lockPath, manifest, lock }
 }
 
 test('clean tree reports no drift', async () => {
@@ -60,15 +64,19 @@ test('edited or missing vendored extras are drift', async () => {
   const toolsDir = join(f.root, 'tools')
   await mkdir(toolsDir, { recursive: true })
   await writeFile(join(toolsDir, 'lineup.mjs'), '// vendored\n')
+  const toolsFiles = await walkFiles(toolsDir)
   const extra = {
     from: 'tools',
     to: 'tools',
     source: 'taste-skill',
     files: 1,
-    treeHash: treeHashOf(await walkFiles(toolsDir)),
+    bytes: toolsFiles[0]!.bytes,
+    treeHash: treeHashOf(toolsFiles),
   }
   ;(f.lock as Record<string, unknown>).extras = [extra]
   await writeFile(f.lockPath, JSON.stringify(f.lock))
+  f.manifest.extras = [extra]
+  await writeFile(f.manifestPath, JSON.stringify(f.manifest))
   assert.deepEqual(await checkDrift({ ...f, liveDirs: ['taste-skill'], repoRoot: f.root }), [])
 
   await writeFile(join(toolsDir, 'lineup.mjs'), '// hand edit\n')
@@ -78,5 +86,56 @@ test('edited or missing vendored extras are drift', async () => {
   await rm(toolsDir, { recursive: true, force: true })
   const missing = await checkDrift({ ...f, liveDirs: ['taste-skill'], repoRoot: f.root })
   assert.equal(missing.some((line) => /tools.*missing/.test(line)), true)
+  await rm(f.root, { recursive: true, force: true })
+})
+
+test('manifest and lock extras must agree with each other', async () => {
+  const f = await fixture()
+  const toolsDir = join(f.root, 'tools')
+  await mkdir(toolsDir, { recursive: true })
+  await writeFile(join(toolsDir, 'lineup.mjs'), '// vendored\n')
+  const files = await walkFiles(toolsDir)
+  const extra = {
+    from: 'tools',
+    to: 'tools',
+    source: 'taste-skill',
+    files: files.length,
+    bytes: files.reduce((total, file) => total + file.bytes, 0),
+    treeHash: treeHashOf(files),
+  }
+  const driftFor = async (manifestExtras: unknown[], lockExtras: unknown[]) => {
+    f.manifest.extras = manifestExtras as Array<Record<string, unknown>>
+    ;(f.lock as Record<string, unknown>).extras = lockExtras
+    await writeFile(f.manifestPath, JSON.stringify(f.manifest))
+    await writeFile(f.lockPath, JSON.stringify(f.lock))
+    return checkDrift({ ...f, liveDirs: ['taste-skill'], repoRoot: f.root })
+  }
+
+  assert.deepEqual(await driftFor([extra], [extra]), [])
+  assert.equal((await driftFor([extra], [])).some((line) => /absent from upstream\.lock\.json/.test(line)), true)
+  assert.equal((await driftFor([], [extra])).some((line) => /absent from the manifest/.test(line)), true)
+  assert.equal(
+    (await driftFor([{ ...extra, treeHash: 'b'.repeat(64) }], [extra])).some((line) => /manifest treeHash/.test(line)),
+    true,
+  )
+  assert.equal(
+    (await driftFor([{ ...extra, files: 2 }], [extra])).some((line) => /manifest records 2 files/.test(line)),
+    true,
+  )
+  assert.equal(
+    (await driftFor([{ ...extra, bytes: 1 }], [extra])).some((line) => /manifest records 1 bytes/.test(line)),
+    true,
+  )
+  await rm(f.root, { recursive: true, force: true })
+})
+
+test('an unsafe extra destination in the lock is reported as drift, not followed', async () => {
+  const f = await fixture()
+  ;(f.lock as Record<string, unknown>).extras = [{ to: 'lib', files: 0, treeHash: 'a'.repeat(64) }]
+  f.manifest.extras = [{ to: 'lib', files: 0, bytes: 0, treeHash: 'a'.repeat(64) }]
+  await writeFile(f.manifestPath, JSON.stringify(f.manifest))
+  await writeFile(f.lockPath, JSON.stringify(f.lock))
+  const drift = await checkDrift({ ...f, liveDirs: ['taste-skill'], repoRoot: f.root })
+  assert.equal(drift.some((line) => /lib.*tools\/ or examples\//.test(line)), true)
   await rm(f.root, { recursive: true, force: true })
 })

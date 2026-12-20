@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { walkFiles, treeHashOf, assertNoCrlf, parseFrontmatter, copyTree } from '../scripts/vendor.js'
+import { walkFiles, treeHashOf, assertNoCrlf, parseFrontmatter, copyTree, extraDestinationParts } from '../scripts/vendor.js'
 
 test('treeHash ignores walk order and is stable', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'taste-hash-'))
@@ -26,6 +26,14 @@ test('CRLF is rejected', async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
+test('assertNoCrlf allows CR bytes in binary files', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'taste-binary-'))
+  await mkdir(join(dir, 'assets'), { recursive: true })
+  await writeFile(join(dir, 'assets', 'image.png'), Buffer.from([0x89, 0x50, 0x0d, 0x0a, 0x1a, 0x0a]))
+  await assert.doesNotReject(() => assertNoCrlf(dir))
+  await rm(dir, { recursive: true, force: true })
+})
+
 test('frontmatter parser handles plain, quoted and folded values', () => {
   const raw = '---\nname: design-taste-frontend\ndescription: >-\n  line one\n  line two\ndisable-model-invocation: true\n---\nBODY\n'
   const { data, bodyStart } = parseFrontmatter(raw)
@@ -35,14 +43,23 @@ test('frontmatter parser handles plain, quoted and folded values', () => {
   assert.equal(raw.slice(bodyStart), 'BODY\n')
 })
 
-test('copyTree copies bytes and rejects CRLF sources', async () => {
+test('copyTree copies bytes intact and assertNoCrlf rejects the copied CRLF tree', async () => {
   const src = await mkdtemp(join(tmpdir(), 'taste-src-'))
   const dst = await mkdtemp(join(tmpdir(), 'taste-dst-'))
-  await writeFile(join(src, 'a.md'), 'text\n')
+  await writeFile(join(src, 'a.md'), 'line\r\n')
   await copyTree(src, join(dst, 'out'))
-  assert.equal(await readFile(join(dst, 'out', 'a.md'), 'utf8'), 'text\n')
+  assert.equal(await readFile(join(dst, 'out', 'a.md'), 'utf8'), 'line\r\n')
+  await assert.rejects(() => assertNoCrlf(join(dst, 'out')), /CR/)
   await rm(src, { recursive: true, force: true })
   await rm(dst, { recursive: true, force: true })
+})
+
+test('extra destinations are limited to tools and examples', () => {
+  assert.deepEqual(extraDestinationParts('tools'), ['tools'])
+  assert.deepEqual(extraDestinationParts('examples/v2.6'), ['examples', 'v2.6'])
+  for (const unsafe of ['lib', 'scripts', 'test', 'skills/taste-skill', 'tools/../lib', '.github', '/tmp/tools', 'tools//x']) {
+    assert.throws(() => extraDestinationParts(unsafe), /dsh-taste:/, unsafe)
+  }
 })
 
 test('the generated manifest matches the vendored tree on disk', async () => {

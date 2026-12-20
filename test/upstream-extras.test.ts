@@ -73,6 +73,19 @@ test('native taste_motion_lint reports findings as a conclusion, not a crash', a
   }
 })
 
+test('native taste_perf reaches the upstream script and reports help as OK', async () => {
+  const { cwd, tools } = await projectTools()
+  try {
+    const result = await tools.taste_perf.execute({ target: '--help' }, {})
+    assert.equal(result.state, 'OK')
+    assert.equal(result.ok, true)
+    assert.equal(result.exitCode, 0)
+    assert.match(result.stdout, /performance check for a built page/)
+  } finally {
+    await rm(cwd, { recursive: true, force: true })
+  }
+})
+
 test('a non-conclusion exit from a native tool rejects with its report', async () => {
   const { cwd, tools } = await projectTools()
   try {

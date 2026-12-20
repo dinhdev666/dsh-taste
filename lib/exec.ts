@@ -14,6 +14,7 @@
  */
 
 import { basename, isAbsolute, join, resolve, sep } from 'node:path'
+import { realpath } from 'node:fs/promises'
 import { errorMessage } from './errors.js'
 import { ROOT, SKILLS_DIR } from './paths.js'
 import { skillDirectory } from './provider.js'
@@ -177,6 +178,8 @@ interface StateFacts {
   readonly stdout?: string
 }
 
+const signalAborted = (signal: AbortSignal | undefined): boolean => signal?.aborted === true
+
 const stateForGate = (exitCode: number, stdout: string | undefined): string => {
   const printed = GATE_LINE.exec(stdout ?? '')?.[1]
   if (printed !== undefined) return printed
@@ -240,6 +243,25 @@ export function resolveScriptPath(skillsDir: string, relative: unknown): string 
   return target
 }
 
+/**
+ * Resolve a script path and then canonicalise it, so a symlink inside the
+ * vendored tree cannot redirect execution outside that tree.
+ *
+ * @returns the canonical absolute path of an existing script
+ */
+export async function resolveRealScriptPath(baseDir: string, relative: unknown): Promise<string> {
+  const lexical = resolveScriptPath(baseDir, relative)
+  const root = await realpath(resolve(baseDir))
+  const target = await realpath(lexical)
+  const inside = process.platform === 'win32'
+    ? target.toLowerCase().startsWith(root.toLowerCase() + sep)
+    : target.startsWith(root + sep)
+  if (target !== root && !inside) {
+    throw new Error(`dsh-taste: script escapes the skill directory: ${String(relative)}`)
+  }
+  return target
+}
+
 const readCollected = (reader: CollectedReader | undefined): { text: string; lossy: boolean; spillPath: string | null } => {
   if (reader === undefined) return { text: '', lossy: false, spillPath: null }
   const read = reader.readFrom(0)
@@ -286,10 +308,17 @@ export function createRunner(cfg: PluginConfig, spawn: ScriptSpawner, options: R
   return {
     async run(request: RunRequest): Promise<RunResult> {
       const started = Date.now()
+      if (signalAborted(request.signal)) {
+        return abortedResult(
+          request.script,
+          [request.script, ...(request.args ?? [])],
+          abortMessage(request.signal),
+        )
+      }
       let scriptPath = request.script
       try {
         const base = request.scope === 'package' ? ROOT : await baseDir()
-        scriptPath = resolveScriptPath(base, request.script)
+        scriptPath = await resolveRealScriptPath(base, request.script)
       } catch (error) {
         return failure(request, scriptPath, errorMessage(error), started)
       }
@@ -329,9 +358,10 @@ export function createRunner(cfg: PluginConfig, spawn: ScriptSpawner, options: R
       } catch (error) {
         return failure(request, scriptPath, errorMessage(error), started)
       }
+      let rangeOpen = false
       if (typeof handle.waitForExit === 'function') {
         try {
-          await handle.waitForExit()
+          if (await handle.waitForExit(signal) === false) rangeOpen = true
         } catch (error) {
           return failure(request, scriptPath, errorMessage(error), started)
         }
@@ -339,11 +369,13 @@ export function createRunner(cfg: PluginConfig, spawn: ScriptSpawner, options: R
 
       const stdout = readCollected(handle.collected?.stdout)
       const stderr = readCollected(handle.collected?.stderr)
-      const timedOut = deadline.aborted && request.signal?.aborted !== true
-      const cancelled = request.signal?.aborted === true
+      const cancelled = signalAborted(request.signal)
+      const timedOut = deadline.aborted && !cancelled
       const state = cancelled
         ? 'ABORTED'
-        : stateOf(scriptPath, outcome?.exitCode ?? null, { timedOut, stdout: stdout.text })
+        : rangeOpen
+          ? (timedOut ? 'TIMED_OUT' : 'ERROR')
+          : stateOf(scriptPath, outcome?.exitCode ?? null, { timedOut, stdout: stdout.text })
 
       return {
         ok: CONCLUSION_STATES.has(state),
@@ -363,6 +395,9 @@ export function createRunner(cfg: PluginConfig, spawn: ScriptSpawner, options: R
     },
   }
 }
+
+const abortMessage = (signal: AbortSignal | undefined): string =>
+  signal?.reason === undefined ? 'aborted' : errorMessage(signal.reason)
 
 /**
  * The result of a run that could not start or could not be awaited.
@@ -384,6 +419,32 @@ export function failureResult(
     signal: null,
     timedOut: false,
     spawnFailed: true,
+    stdout: '',
+    stderr: message,
+    truncated: false,
+    spillPath: null,
+    durationMs,
+  }
+}
+
+/**
+ * The result of a run cancelled before the child was spawned.
+ */
+export function abortedResult(
+  script: string,
+  argv: readonly string[],
+  message = 'aborted',
+  durationMs = 0,
+): RunResult {
+  return {
+    ok: false,
+    state: 'ABORTED',
+    script,
+    argv,
+    exitCode: null,
+    signal: null,
+    timedOut: false,
+    spawnFailed: false,
     stdout: '',
     stderr: message,
     truncated: false,

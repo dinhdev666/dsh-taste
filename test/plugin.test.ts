@@ -36,7 +36,7 @@ function fakeCtx(): any {
   }
 }
 
-test('activate registers one provider, thirteen tools and two commands', () => {
+test('activate registers one provider, fourteen tools and two commands', () => {
   const ctx = fakeCtx()
   activate(ctx, {}, { defineTool })
   assert.equal(ctx.state.providers.length, 1)
@@ -66,7 +66,7 @@ test('dispose runs every registration disposer exactly once', () => {
     assert.equal(event, 'dispose')
     listener()
   }
-  assert.equal(ctx.state.disposers, 16)
+  assert.equal(ctx.state.disposers, 17)
 })
 
 test('the DSH adapter imports only declared peer dependencies', async () => {

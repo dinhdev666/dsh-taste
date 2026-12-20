@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Taste",
-    "description": "内置 taste-skill 2.6：设计技能与独立的 Taste Copywriting 技能连同参考文档、脚本、工具和资源一起随包提供。设计流程通过 taste_status、taste_start、taste_style、taste_copy_lint、taste_motion_lint、taste_consistency、taste_inspect、taste_rates、taste_lineup、taste_gate、taste_shoot、taste_look 和 taste_run 运行；/taste-gate 与 /taste-lint 无需模型回合即可执行检查。软件包还附带上游 v2.6 示例，以及 lineup 和动效审查的离线查看器。使用 /dsh-taste 或 /taste-copywriting 加载技能。浏览器检查需要 Chrome、Edge 或 Chromium。脚本在会话工作目录中运行，将可写状态保存在该目录的 .taste-skill/ 下，部分脚本会联网获取字体、图标和照片。"
+    "description": "内置 taste-skill 2.6：设计技能与独立的 Taste Copywriting 技能连同参考文档、脚本、工具和资源一起随包提供。设计流程通过 taste_status、taste_start、taste_style、taste_copy_lint、taste_motion_lint、taste_consistency、taste_inspect、taste_rates、taste_lineup、taste_gate、taste_shoot、taste_look、taste_perf 和 taste_run 运行；/taste-gate 与 /taste-lint 无需模型回合即可执行检查。软件包还附带上游 v2.6 示例，以及 lineup 和动效审查的离线查看器。使用 /dsh-taste 或 /taste-copywriting 加载技能。浏览器检查需要 Chrome、Edge 或 Chromium。脚本在会话工作目录中运行，将可写状态保存在该目录的 .taste-skill/ 下，部分脚本会联网获取字体、图标和照片。 向 taste_status 传入 verify: true 可离线检查安装状态。"
   }
 }

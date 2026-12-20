@@ -4,14 +4,16 @@
  * Upstream 2.6 ships sixty top-level scripts with mode-style CLIs;
  * typing all of them would rot on every release. The hot path of the design
  * workflow is typed here — including the new `style.mjs` direction dealer,
- * `start.mjs plan` deals and `look.mjs` browser review — and `taste_run` is the
- * validated escape hatch for every other script, tool and asset helper.
+ * `start.mjs plan` deals, `look.mjs` browser review and `perf.mjs` performance
+ * checks — and `taste_run` is the validated escape hatch for every other
+ * script, tool and asset helper.
  *
  * Every tool is serialized (`isConcurrencySafe: false`): the browser scripts
  * allocate localhost ports and write state into `.taste-skill/`.
  */
 
-import { readFile, stat } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { access, mkdir, readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { errorMessage } from './errors.js'
@@ -37,6 +39,7 @@ export const TOOL_NAMES = [
   'taste_gate',
   'taste_shoot',
   'taste_look',
+  'taste_perf',
   'taste_run',
 ] as const
 
@@ -167,7 +170,13 @@ const parametersOf = (spec: ToolSpec): Record<string, Record<string, unknown>> =
 const argsOf = (spec: ToolSpec, args: ToolArgs): string[] => {
   const flagSpec: Record<string, FlagSpec> = {}
   for (const [key, field] of Object.entries(spec.fields)) {
-    if (field.flag !== undefined) flagSpec[key] = { flag: field.flag, value: field.value, repeat: field.repeat }
+    if (field.flag !== undefined) {
+      flagSpec[key] = {
+        flag: field.flag,
+        ...(field.value === undefined ? {} : { value: field.value }),
+        ...(field.repeat === undefined ? {} : { repeat: field.repeat }),
+      }
+    }
   }
   const leadingKeys = new Set(spec.leadingFlags ?? [])
   const leading = flagify(args, Object.fromEntries(
@@ -224,6 +233,17 @@ const fileExists = async (path: string | undefined | null): Promise<boolean> => 
   }
 }
 
+const executableFile = async (path: string | undefined | null): Promise<boolean> => {
+  if (!(await fileExists(path))) return false
+  if (process.platform === 'win32') return true
+  try {
+    await access(path as string, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
 const CHROME_CANDIDATES = (): string[] => {
   if (process.platform === 'win32') {
     const local = process.env.LOCALAPPDATA ?? ''
@@ -246,9 +266,15 @@ const CHROME_CANDIDATES = (): string[] => {
 }
 
 const detectChrome = async (cfg: PluginConfig): Promise<string | null> => {
-  if (cfg.chromePath !== undefined) return (await fileExists(cfg.chromePath)) ? cfg.chromePath : null
+  if (cfg.chromePath !== undefined) return (await executableFile(cfg.chromePath)) ? cfg.chromePath : null
+  const ambient = process.env.CHROME_PATH?.trim()
+  if (ambient !== undefined && ambient !== '' && await executableFile(ambient)) return ambient
   for (const candidate of CHROME_CANDIDATES()) {
-    if (await fileExists(candidate)) return candidate
+    if (await executableFile(candidate)) return candidate
+  }
+  for (const name of ['google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge']) {
+    const found = await detectOnPath(name)
+    if (found !== null) return found
   }
   return null
 }
@@ -260,7 +286,7 @@ const detectOnPath = async (name: string): Promise<string | null> => {
     if (dir === '') continue
     for (const suffix of suffixes) {
       const candidate = join(dir, name + suffix)
-      if (await fileExists(candidate)) return candidate
+      if (await executableFile(candidate)) return candidate
     }
   }
   return null
@@ -287,6 +313,7 @@ interface StatusOk {
   readonly nodePath: string
   readonly nodePathIsSelf: boolean
   readonly nodeExists: boolean
+  readonly stateDir: string
   readonly chromePath: string | null
   readonly ffmpegPath: string | null
   readonly replayPath: string
@@ -305,6 +332,18 @@ interface StatusOk {
     readonly references: number
     readonly scripts: number
   }
+  readonly diagnostics: StatusDiagnostics | null
+}
+
+interface StatusCheck {
+  readonly id: string
+  readonly ok: boolean
+  readonly detail: string
+}
+
+interface StatusDiagnostics {
+  readonly ok: boolean
+  readonly checks: readonly StatusCheck[]
 }
 
 const statusRender = (value: StatusOk): TextBlock[] => {
@@ -317,6 +356,7 @@ const statusRender = (value: StatusOk): TextBlock[] => {
       return `  ${label} at ${skill.dir} — ${skill.files} files (${skill.bytes} bytes), ${skill.references} references, ${skill.scripts} scripts`
     }),
     `node: ${value.nodePath}${value.nodePathIsSelf ? ' (this process)' : ''}${value.nodeExists ? '' : ' — not found'}`,
+    `state: ${value.stateDir}`,
     `chrome: ${value.chromePath ?? 'not found'} (scripts also honour CHROME_PATH)`,
     `ffmpeg: ${value.ffmpegPath ?? 'not found'}`,
     ...(value.extras.length === 0
@@ -327,18 +367,68 @@ const statusRender = (value: StatusOk): TextBlock[] => {
       ]),
     `motion review viewer: ${value.replayPath}`,
   ]
+  if (value.diagnostics !== null) {
+    lines.push(
+      'verification:',
+      ...value.diagnostics.checks.map((check) => `  [${check.ok ? 'ok' : 'fail'}] ${check.id} — ${check.detail}`),
+      `  ${value.diagnostics.ok ? 'ready' : 'not ready'}`,
+    )
+  }
   if (value.listScripts === true) lines.push(`script inventory: ${value.scripts.join(', ')}`)
   return [{ type: 'text', text: lines.join('\n') }]
+}
+
+const verifyInstallation = async (
+  cfg: PluginConfig,
+  pkg: { version: string },
+  manifest: Manifest,
+): Promise<StatusDiagnostics> => {
+  const checks: StatusCheck[] = []
+  checks.push({
+    id: 'version',
+    ok: manifest.pluginVersion === pkg.version,
+    detail: `package ${pkg.version}, manifest ${manifest.pluginVersion}`,
+  })
+  for (const skill of manifest.skills) {
+    const skillFile = join(SKILLS_DIR, skill.dir, 'SKILL.md')
+    let ok = false
+    try {
+      ok = (await stat(skillFile)).isFile()
+    } catch {
+      ok = false
+    }
+    checks.push({ id: `skill:${skill.dir}`, ok, detail: ok ? 'SKILL.md present' : `missing ${skillFile}` })
+  }
+  for (const extra of manifest.extras ?? []) {
+    const extraDir = join(ROOT, ...extra.to.split('/'))
+    let ok = false
+    try {
+      ok = (await stat(extraDir)).isDirectory()
+    } catch {
+      ok = false
+    }
+    checks.push({ id: `extra:${extra.to}`, ok, detail: ok ? 'directory present' : `missing ${extraDir}` })
+  }
+  try {
+    await mkdir(cfg.stateDir, { recursive: true })
+    await access(cfg.stateDir, constants.W_OK)
+    checks.push({ id: 'state-dir', ok: true, detail: `${cfg.stateDir} is writable` })
+  } catch (error) {
+    checks.push({ id: 'state-dir', ok: false, detail: `${cfg.stateDir}: ${errorMessage(error)}` })
+  }
+  return { ok: checks.every((check) => check.ok), checks }
 }
 
 const statusTool = (cfg: PluginConfig, deps: ToolDeps): ToolDefinition => deps.defineTool({
   name: 'taste_status',
   description: 'Report the plugin version, the pinned upstream commit, every vendored skill (DSH Taste and Taste Copywriting), and whether node, Chrome and ffmpeg are available. Run this first when something looks wrong.',
-  parameters: {},
+  parameters: {
+    verify: { type: 'boolean', description: 'Run offline installation checks: package/manifest version, skill files, vendored extras and a writable state directory.' },
+  },
   output: { schema: OUTPUT_SCHEMA, render: (_args, value: StatusOk) => statusRender(value) },
   isConcurrencySafe: () => false,
   timeoutMs: 15000,
-  execute: async (_args: unknown, exec?: ToolExecContext): Promise<StatusOk> => {
+  execute: async (args: { verify?: boolean } = {}, exec?: ToolExecContext): Promise<StatusOk> => {
     const throwIfAborted = (): void => {
       if (exec?.signal?.aborted) {
         throw exec.signal.reason ?? new Error('DSH Taste taste_status — ABORTED')
@@ -376,6 +466,7 @@ const statusTool = (cfg: PluginConfig, deps: ToolDeps): ToolDefinition => deps.d
       nodePath: cfg.nodePath,
       nodePathIsSelf: cfg.nodePath === process.execPath,
       nodeExists: await fileExists(cfg.nodePath),
+      stateDir: cfg.stateDir,
       chromePath: await detectChrome(cfg),
       ffmpegPath: await detectOnPath('ffmpeg'),
       replayPath: join(ROOT, 'tools', 'replay.html'),
@@ -394,13 +485,14 @@ const statusTool = (cfg: PluginConfig, deps: ToolDeps): ToolDefinition => deps.d
         references: references.length,
         scripts: scripts.length,
       },
+      diagnostics: args?.verify === true ? await verifyInstallation(cfg, pkg, manifest) : null,
     }
   },
 })
 
 const runTool = (cfg: PluginConfig, runner: Runner, deps: ToolDeps): ToolDefinition => deps.defineTool({
   name: 'taste_run',
-  description: 'Run any script from the vendored design skill with explicit arguments — the escape hatch for perf, icons, photos, moments, effects, the new button/sign/story/gradient/paint tools and the scripts under scripts/, tools/ or assets/.',
+  description: 'Run any script from the vendored design skill with explicit arguments — the escape hatch for icons, photos, moments, effects, the new button/sign/story/gradient/paint tools and the scripts under scripts/, tools/ or assets/.',
   parameters: {
     script: { type: 'string', required: true, description: 'Path relative to the primary skill directory, for example scripts/perf.mjs, tools/draw.mjs or assets/layout/deal.mjs.' },
     args: { type: 'array', items: { type: 'string' }, required: true, description: 'Arguments passed to the script verbatim.' },
@@ -441,6 +533,7 @@ export function buildTools(cfg: PluginConfig, runner: Runner, deps: ToolDeps): T
     scriptTool(runner, deps, 'taste_gate', SPECS.taste_gate!),
     scriptTool(runner, deps, 'taste_shoot', SPECS.taste_shoot!),
     scriptTool(runner, deps, 'taste_look', SPECS.taste_look!),
+    scriptTool(runner, deps, 'taste_perf', SPECS.taste_perf!),
     runTool(cfg, runner, deps),
   ]
 }

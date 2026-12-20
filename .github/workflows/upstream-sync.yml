@@ -9,6 +9,10 @@ permissions:
   contents: write
   pull-requests: write
 
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
 jobs:
   sync:
     runs-on: ubuntu-latest
@@ -51,12 +55,19 @@ jobs:
           git commit -m 'chore: sync upstream taste-skill'
           git push --force -u origin chore/upstream-sync
 
-      - name: Open the pull request
+      - name: Open or update the pull request
         if: steps.check.outcome == 'failure'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           COMMIT=$(node -p "require('./upstream.lock.json').sources[0].commit")
-          gh pr create --base main --head chore/upstream-sync \
-            --title 'chore: sync upstream taste-skill' \
-            --body "Automated re-vendor of the vendored skills and portable extras. Upstream commit: ${COMMIT}. Review the diff under skills/, tools/ and examples/v2.6/ and merge when it looks right."
+          BODY="Automated re-vendor of the vendored skills and portable extras. Upstream commit: ${COMMIT}. Review the diff under skills/, tools/ and examples/v2.6/ and merge when it looks right."
+          if gh pr view chore/upstream-sync --json number >/dev/null 2>&1; then
+            gh pr edit chore/upstream-sync \
+              --title 'chore: sync upstream taste-skill' \
+              --body "$BODY"
+          else
+            gh pr create --base main --head chore/upstream-sync \
+              --title 'chore: sync upstream taste-skill' \
+              --body "$BODY"
+          fi

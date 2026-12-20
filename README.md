@@ -112,7 +112,7 @@ lockfile and loses the change.
 
 | Tool | What it does |
 | --- | --- |
-| `taste_status` | Self-check: plugin version, pinned upstream commit, both vendored skills, generated extras, motion viewer path, and node/Chrome/ffmpeg availability. Run this first when something looks wrong. |
+| `taste_status` | Self-check: plugin version, pinned upstream commit, both vendored skills, generated extras, motion viewer path, resolved state directory, and node/Chrome/ffmpeg availability. Pass `verify: true` to run offline installation checks (version, skill files, extras, writable state directory). Run this first when something looks wrong. |
 | `taste_start` | Deals a palette and type pairing, prints a brand `:root`, lists type pairings, swaps a dealt palette, or deals a page plan (`mode: plan`). Includes the latest plan controls such as `opening`, `architecture`, `hero`, `picture`, `view`, `seed` and `noRecord`. |
 | `taste_style` | Deals distinct 2.6 opening directions from a brief and can render editable HTML/CSS with `--from`, `--start` and `--type`. |
 | `taste_copy_lint` | Static copy scan: slop words and stock phrases (including Arabic stock phrases and calques), residue, device budgets, story shape, ask mappings, `[NEED]` placeholders and markdown leaks, with `file:line`. |
@@ -124,9 +124,10 @@ lockfile and loses the change.
 | `taste_gate` | The finish gate: `start` arms a build; a plain run checks it and prints `GATE: PASS`, `FAIL`, `OPEN`, `QUICK`, `SETUP`, `ERROR`, `OFF` or `DONE`. `done` closes a build only with the user's words; `fingerprint` prints the page fingerprint for polish rounds. |
 | `taste_shoot` | Full-length screenshot of a page, plus one tile per section. |
 | `taste_look` | The 2.6 review tool: screenshots and a report at desktop, tablet and phone widths, with optional breakpoint, media, motion and task checks. `assets` previews local images, fonts or footage without a page target; `cover` keeps a subject in frame. |
-| `taste_run` | Escape hatch for every other upstream script or asset helper below the vendored design skill: `scripts/perf.mjs`, `scripts/motion-lint.mjs`, `scripts/button.mjs`, `scripts/sign.mjs`, `scripts/gradient.mjs`, `scripts/paint.mjs`, `scripts/ink.mjs`, `scripts/cast.mjs`, `scripts/story.mjs`, `scripts/moments.mjs`, `scripts/mascot.mjs`, `scripts/poster.mjs`, `scripts/aperture.mjs`, `scripts/layout.mjs`, `scripts/icons.mjs`, `scripts/photos.mjs`, `tools/draw.mjs`, `assets/layout/deal.mjs`, and the rest. |
+| `taste_perf` | The built-page performance check: measures bytes, requests, fonts, images, WebGL contexts, long tasks, FCP, LCP, layout shift and scroll smoothness against `references/perf.md`. Reports `PASS`, `WARN` or `FAIL`; a reported `FAIL` is a conclusion, not a crash. |
+| `taste_run` | Escape hatch for every other upstream script or asset helper below the vendored design skill: `scripts/button.mjs`, `scripts/sign.mjs`, `scripts/gradient.mjs`, `scripts/paint.mjs`, `scripts/ink.mjs`, `scripts/cast.mjs`, `scripts/story.mjs`, `scripts/moments.mjs`, `scripts/mascot.mjs`, `scripts/poster.mjs`, `scripts/aperture.mjs`, `scripts/layout.mjs`, `scripts/icons.mjs`, `scripts/photos.mjs`, `tools/draw.mjs`, `assets/layout/deal.mjs`, and the rest. |
 
-All thirteen tools are serialized. They run in the session's working
+All fourteen tools are serialized. They run in the session's working
 directory, use the configured interpreter and browser, and keep plugin state
 outside the installed package.
 
@@ -216,13 +217,18 @@ Override the bundle row in the profile's `cordis.patch.yml`:
   be distinct kebab-case names. Every other vendored skill keeps its upstream
   frontmatter name.
 - **`nodePath`** resolves from the config value, then `DSH_TASTE_NODE`, then
-  `DSH_NODE_EXECUTABLE`, then the harness's own interpreter. The runner sets
+  `DSH_NODE_EXECUTABLE`, then the harness's own interpreter. Configured and
+  environment path values expand a leading `~` and resolve relative paths
+  against the harness process. The runner sets
   `ELECTRON_RUN_AS_NODE=1` on the child, because in the packaged app
   `process.execPath` is the harness executable.
 - **`chromePath`** is exported to the scripts as `CHROME_PATH`; without it
-  upstream's own detection runs.
+  upstream's own detection runs. `taste_status` reports the configured path,
+  then an ambient executable `CHROME_PATH`, then platform candidates and
+  `PATH` entries.
 - **`stateDir`** defaults to `$DSH_TASTE_STATE`, then `$DSH_HOME/dsh-taste`, then
-  `~/.dsh/dsh-taste`. The runner exports it as `TASTE_SKILL_RECENT` and
+  `~/.dsh/dsh-taste`; a leading `~` is expanded and relative values resolve
+  against the harness process. The runner exports it as `TASTE_SKILL_RECENT` and
   `TASTE_SKILL_TMP` so upstream 2.6 never writes its recent deals or browser
   scratch files into the installed package. Pre-set `TASTE_SKILL_RECENT` and
   `TASTE_SKILL_TMP` values take precedence over those defaults.

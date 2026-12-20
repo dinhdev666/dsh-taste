@@ -4,13 +4,15 @@
  * Upstream 2.6 ships sixty top-level scripts with mode-style CLIs;
  * typing all of them would rot on every release. The hot path of the design
  * workflow is typed here — including the new `style.mjs` direction dealer,
- * `start.mjs plan` deals and `look.mjs` browser review — and `taste_run` is the
- * validated escape hatch for every other script, tool and asset helper.
+ * `start.mjs plan` deals, `look.mjs` browser review and `perf.mjs` performance
+ * checks — and `taste_run` is the validated escape hatch for every other
+ * script, tool and asset helper.
  *
  * Every tool is serialized (`isConcurrencySafe: false`): the browser scripts
  * allocate localhost ports and write state into `.taste-skill/`.
  */
-import { readFile, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, mkdir, readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { errorMessage } from './errors.js';
 import { resolveScriptPath } from './exec.js';
@@ -30,6 +32,7 @@ export const TOOL_NAMES = [
     'taste_gate',
     'taste_shoot',
     'taste_look',
+    'taste_perf',
     'taste_run',
 ];
 const OUTPUT_SCHEMA = { type: 'object', additionalProperties: true };
@@ -123,8 +126,13 @@ const parametersOf = (spec) => {
 const argsOf = (spec, args) => {
     const flagSpec = {};
     for (const [key, field] of Object.entries(spec.fields)) {
-        if (field.flag !== undefined)
-            flagSpec[key] = { flag: field.flag, value: field.value, repeat: field.repeat };
+        if (field.flag !== undefined) {
+            flagSpec[key] = {
+                flag: field.flag,
+                ...(field.value === undefined ? {} : { value: field.value }),
+                ...(field.repeat === undefined ? {} : { repeat: field.repeat }),
+            };
+        }
     }
     const leadingKeys = new Set(spec.leadingFlags ?? []);
     const leading = flagify(args, Object.fromEntries(Object.entries(flagSpec).filter(([key]) => leadingKeys.has(key))));
@@ -178,6 +186,19 @@ const fileExists = async (path) => {
         return false;
     }
 };
+const executableFile = async (path) => {
+    if (!(await fileExists(path)))
+        return false;
+    if (process.platform === 'win32')
+        return true;
+    try {
+        await access(path, constants.X_OK);
+        return true;
+    }
+    catch {
+        return false;
+    }
+};
 const CHROME_CANDIDATES = () => {
     if (process.platform === 'win32') {
         const local = process.env.LOCALAPPDATA ?? '';
@@ -200,10 +221,18 @@ const CHROME_CANDIDATES = () => {
 };
 const detectChrome = async (cfg) => {
     if (cfg.chromePath !== undefined)
-        return (await fileExists(cfg.chromePath)) ? cfg.chromePath : null;
+        return (await executableFile(cfg.chromePath)) ? cfg.chromePath : null;
+    const ambient = process.env.CHROME_PATH?.trim();
+    if (ambient !== undefined && ambient !== '' && await executableFile(ambient))
+        return ambient;
     for (const candidate of CHROME_CANDIDATES()) {
-        if (await fileExists(candidate))
+        if (await executableFile(candidate))
             return candidate;
+    }
+    for (const name of ['google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge']) {
+        const found = await detectOnPath(name);
+        if (found !== null)
+            return found;
     }
     return null;
 };
@@ -215,7 +244,7 @@ const detectOnPath = async (name) => {
             continue;
         for (const suffix of suffixes) {
             const candidate = join(dir, name + suffix);
-            if (await fileExists(candidate))
+            if (await executableFile(candidate))
                 return candidate;
         }
     }
@@ -231,6 +260,7 @@ const statusRender = (value) => {
             return `  ${label} at ${skill.dir} — ${skill.files} files (${skill.bytes} bytes), ${skill.references} references, ${skill.scripts} scripts`;
         }),
         `node: ${value.nodePath}${value.nodePathIsSelf ? ' (this process)' : ''}${value.nodeExists ? '' : ' — not found'}`,
+        `state: ${value.stateDir}`,
         `chrome: ${value.chromePath ?? 'not found'} (scripts also honour CHROME_PATH)`,
         `ffmpeg: ${value.ffmpegPath ?? 'not found'}`,
         ...(value.extras.length === 0
@@ -241,18 +271,62 @@ const statusRender = (value) => {
             ]),
         `motion review viewer: ${value.replayPath}`,
     ];
+    if (value.diagnostics !== null) {
+        lines.push('verification:', ...value.diagnostics.checks.map((check) => `  [${check.ok ? 'ok' : 'fail'}] ${check.id} — ${check.detail}`), `  ${value.diagnostics.ok ? 'ready' : 'not ready'}`);
+    }
     if (value.listScripts === true)
         lines.push(`script inventory: ${value.scripts.join(', ')}`);
     return [{ type: 'text', text: lines.join('\n') }];
 };
+const verifyInstallation = async (cfg, pkg, manifest) => {
+    const checks = [];
+    checks.push({
+        id: 'version',
+        ok: manifest.pluginVersion === pkg.version,
+        detail: `package ${pkg.version}, manifest ${manifest.pluginVersion}`,
+    });
+    for (const skill of manifest.skills) {
+        const skillFile = join(SKILLS_DIR, skill.dir, 'SKILL.md');
+        let ok = false;
+        try {
+            ok = (await stat(skillFile)).isFile();
+        }
+        catch {
+            ok = false;
+        }
+        checks.push({ id: `skill:${skill.dir}`, ok, detail: ok ? 'SKILL.md present' : `missing ${skillFile}` });
+    }
+    for (const extra of manifest.extras ?? []) {
+        const extraDir = join(ROOT, ...extra.to.split('/'));
+        let ok = false;
+        try {
+            ok = (await stat(extraDir)).isDirectory();
+        }
+        catch {
+            ok = false;
+        }
+        checks.push({ id: `extra:${extra.to}`, ok, detail: ok ? 'directory present' : `missing ${extraDir}` });
+    }
+    try {
+        await mkdir(cfg.stateDir, { recursive: true });
+        await access(cfg.stateDir, constants.W_OK);
+        checks.push({ id: 'state-dir', ok: true, detail: `${cfg.stateDir} is writable` });
+    }
+    catch (error) {
+        checks.push({ id: 'state-dir', ok: false, detail: `${cfg.stateDir}: ${errorMessage(error)}` });
+    }
+    return { ok: checks.every((check) => check.ok), checks };
+};
 const statusTool = (cfg, deps) => deps.defineTool({
     name: 'taste_status',
     description: 'Report the plugin version, the pinned upstream commit, every vendored skill (DSH Taste and Taste Copywriting), and whether node, Chrome and ffmpeg are available. Run this first when something looks wrong.',
-    parameters: {},
+    parameters: {
+        verify: { type: 'boolean', description: 'Run offline installation checks: package/manifest version, skill files, vendored extras and a writable state directory.' },
+    },
     output: { schema: OUTPUT_SCHEMA, render: (_args, value) => statusRender(value) },
     isConcurrencySafe: () => false,
     timeoutMs: 15000,
-    execute: async (_args, exec) => {
+    execute: async (args = {}, exec) => {
         const throwIfAborted = () => {
             if (exec?.signal?.aborted) {
                 throw exec.signal.reason ?? new Error('DSH Taste taste_status — ABORTED');
@@ -286,6 +360,7 @@ const statusTool = (cfg, deps) => deps.defineTool({
             nodePath: cfg.nodePath,
             nodePathIsSelf: cfg.nodePath === process.execPath,
             nodeExists: await fileExists(cfg.nodePath),
+            stateDir: cfg.stateDir,
             chromePath: await detectChrome(cfg),
             ffmpegPath: await detectOnPath('ffmpeg'),
             replayPath: join(ROOT, 'tools', 'replay.html'),
@@ -304,12 +379,13 @@ const statusTool = (cfg, deps) => deps.defineTool({
                 references: references.length,
                 scripts: scripts.length,
             },
+            diagnostics: args?.verify === true ? await verifyInstallation(cfg, pkg, manifest) : null,
         };
     },
 });
 const runTool = (cfg, runner, deps) => deps.defineTool({
     name: 'taste_run',
-    description: 'Run any script from the vendored design skill with explicit arguments — the escape hatch for perf, icons, photos, moments, effects, the new button/sign/story/gradient/paint tools and the scripts under scripts/, tools/ or assets/.',
+    description: 'Run any script from the vendored design skill with explicit arguments — the escape hatch for icons, photos, moments, effects, the new button/sign/story/gradient/paint tools and the scripts under scripts/, tools/ or assets/.',
     parameters: {
         script: { type: 'string', required: true, description: 'Path relative to the primary skill directory, for example scripts/perf.mjs, tools/draw.mjs or assets/layout/deal.mjs.' },
         args: { type: 'array', items: { type: 'string' }, required: true, description: 'Arguments passed to the script verbatim.' },
@@ -350,6 +426,7 @@ export function buildTools(cfg, runner, deps) {
         scriptTool(runner, deps, 'taste_gate', SPECS.taste_gate),
         scriptTool(runner, deps, 'taste_shoot', SPECS.taste_shoot),
         scriptTool(runner, deps, 'taste_look', SPECS.taste_look),
+        scriptTool(runner, deps, 'taste_perf', SPECS.taste_perf),
         runTool(cfg, runner, deps),
     ];
 }

@@ -6,7 +6,7 @@
  * timeout or rank discovered an hour later.
  */
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 export const DEFAULT_SKILL_NAME = 'dsh-taste';
 export const DEFAULT_COPYWRITING_SKILL_NAME = 'taste-copywriting';
 export const DEFAULT_RANK = 380;
@@ -26,6 +26,22 @@ const optionalString = (value, field) => {
     if (trimmed === '')
         fail(`${field} must be a non-empty string`);
     return trimmed;
+};
+/**
+ * Resolve a configured path the way a shell would expect it: a leading `~`
+ * means the current home directory, and a relative path is anchored at the
+ * harness process rather than at the child script's working directory.
+ */
+const expandPath = (value) => {
+    if (value === '~')
+        return homedir();
+    if (value.startsWith('~/') || value.startsWith('~\\'))
+        return join(homedir(), value.slice(2));
+    return isAbsolute(value) ? value : resolve(value);
+};
+const optionalPath = (value, field) => {
+    const text = optionalString(value, field);
+    return text === undefined ? undefined : expandPath(text);
 };
 const optionalInteger = (value, field, min, max) => {
     if (value === undefined || value === null)
@@ -71,13 +87,13 @@ export function resolveConfig(raw, env = process.env) {
             fail('listScripts must be a boolean');
         listScripts = input.listScripts;
     }
-    const configuredNode = optionalString(input.nodePath, 'nodePath');
-    const configuredChrome = optionalString(input.chromePath, 'chromePath');
-    const envNode = optionalString(env?.DSH_TASTE_NODE, 'DSH_TASTE_NODE');
-    const hostNode = optionalString(env?.DSH_NODE_EXECUTABLE, 'DSH_NODE_EXECUTABLE');
-    const configuredState = optionalString(input.stateDir, 'stateDir');
-    const envState = optionalString(env?.DSH_TASTE_STATE, 'DSH_TASTE_STATE');
-    const dshHome = optionalString(env?.DSH_HOME, 'DSH_HOME') ?? join(homedir(), '.dsh');
+    const configuredNode = optionalPath(input.nodePath, 'nodePath');
+    const configuredChrome = optionalPath(input.chromePath, 'chromePath');
+    const envNode = optionalPath(env?.DSH_TASTE_NODE, 'DSH_TASTE_NODE');
+    const hostNode = optionalPath(env?.DSH_NODE_EXECUTABLE, 'DSH_NODE_EXECUTABLE');
+    const configuredState = optionalPath(input.stateDir, 'stateDir');
+    const envState = optionalPath(env?.DSH_TASTE_STATE, 'DSH_TASTE_STATE');
+    const dshHome = optionalPath(env?.DSH_HOME, 'DSH_HOME') ?? join(homedir(), '.dsh');
     return {
         skillName: primaryName,
         copywritingSkillName: secondaryName,

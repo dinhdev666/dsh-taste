@@ -36,6 +36,8 @@ test('parseFlags handles --flag, --flag=value, --key value and passthrough', () 
   )
   assert.throws(() => parseFlags(['--out'], [], ['out']), /--out/)
   assert.deepEqual(parseFlags(['--mystery', 'v', 'page.html'], [], []).rest, ['--mystery', 'v', 'page.html'])
+  assert.throws(() => parseFlags(['--json=false'], ['json'], []), /--json does not take a value/)
+  assert.throws(() => parseFlags(['--quick=no', 'index.html'], ['quick'], []), /--quick does not take a value/)
 })
 
 test('both commands are registered with a hint', () => {
