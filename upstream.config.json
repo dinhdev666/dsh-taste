@@ -8,7 +8,18 @@
       "skillsDir": "skills",
       "primary": "taste-skill",
       "homepage": "https://github.com/Leonxlnx/taste-skill",
-      "license": "MIT"
+      "license": "MIT",
+      "extras": [
+        {
+          "from": "tools",
+          "to": "tools",
+          "files": ["lineup.mjs", "lineup-screens.mjs", "lineup.html", "replay.html"]
+        },
+        {
+          "from": "examples/v2.6",
+          "to": "examples/v2.6"
+        }
+      ]
     }
   ],
   "skip": {}

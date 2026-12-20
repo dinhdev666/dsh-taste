@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pluginVersion": "2.6.0",
-  "generatedAt": "2026-12-18T16:01:34.525Z",
+  "generatedAt": "2026-12-20T03:33:36.392Z",
   "sources": [
     {
       "id": "taste-skill",
@@ -191,6 +191,24 @@
         "tools/typescale.mjs"
       ],
       "source": "taste-skill"
+    }
+  ],
+  "extras": [
+    {
+      "from": "tools",
+      "to": "tools",
+      "source": "taste-skill",
+      "files": 4,
+      "bytes": 50065,
+      "treeHash": "906fed8ac0ea8eef74dfdac079900d9b8796e625267edaa7adf7176a608aaca4"
+    },
+    {
+      "from": "examples/v2.6",
+      "to": "examples/v2.6",
+      "source": "taste-skill",
+      "files": 26,
+      "bytes": 3843793,
+      "treeHash": "41451ed83c9f080bc99112e17025c46238c5e89eaf6d0ec7d04e038fec781c0a"
     }
   ]
 }
