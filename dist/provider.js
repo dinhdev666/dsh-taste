@@ -18,7 +18,8 @@
  * The Claude-Code `hooks:` block needs no handling: it lives in the frontmatter,
  * which the skill body never includes.
  */
-import { readFile, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { frontmatterBoolean } from './frontmatter.js';
 import { SKILLS_DIR } from './paths.js';
@@ -31,27 +32,39 @@ const throwIfAborted = (...signals) => {
             throw signal?.reason ?? new Error('dsh-taste: aborted');
     }
 };
+const isSafeSegment = (value) => typeof value === 'string' && value !== '' && value !== '.' && value !== '..'
+    && !value.includes('/') && !value.includes('\\') && !value.includes('\0');
+const isSafeResourcePath = (value) => {
+    if (typeof value !== 'string' || value === '' || value.includes('\\') || value.includes('\0'))
+        return false;
+    if (value.startsWith('/') || /^[A-Za-z]:/.test(value))
+        return false;
+    return value.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+};
+const isManifestPathList = (value) => value === undefined || (Array.isArray(value) && value.every(isSafeResourcePath));
+const isOptionalCounter = (value) => value === undefined || (typeof value === 'number' && Number.isFinite(value) && value >= 0);
 const isManifestSkill = (value) => {
     if (typeof value !== 'object' || value === null)
         return false;
     const entry = value;
-    return typeof entry.dir === 'string' && typeof entry.name === 'string'
+    return isSafeSegment(entry.dir) && typeof entry.name === 'string'
         && typeof entry.description === 'string' && typeof entry.treeHash === 'string'
-        && typeof entry.bodyStart === 'number';
+        && typeof entry.bodyStart === 'number' && Number.isInteger(entry.bodyStart) && entry.bodyStart >= 0
+        && isOptionalCounter(entry.files) && isOptionalCounter(entry.bytes)
+        && isManifestPathList(entry.references) && isManifestPathList(entry.scripts)
+        && isManifestPathList(entry.subskills) && isManifestPathList(entry.tools);
 };
-/**
- * Read and validate the generated manifest.
- */
-export async function readManifest(skillsDir = SKILLS_DIR) {
+const manifestText = async (skillsDir) => {
     const path = join(skillsDir, 'taste.manifest.json');
-    let raw;
     try {
-        raw = await readFile(path, 'utf8');
+        return await readFile(path, 'utf8');
     }
     catch (error) {
         const code = error.code ?? error.message;
         throw new Error(`dsh-taste: skills/taste.manifest.json is missing or unreadable (${code})`);
     }
+};
+const parseManifest = (raw) => {
     let parsed;
     try {
         parsed = JSON.parse(raw);
@@ -71,16 +84,22 @@ export async function readManifest(skillsDir = SKILLS_DIR) {
         throw new Error('dsh-taste: skills/taste.manifest.json has a malformed skill entry');
     }
     return { ...manifest, skills };
+};
+/**
+ * Read and validate the generated manifest.
+ */
+export async function readManifest(skillsDir = SKILLS_DIR) {
+    return parseManifest(await manifestText(skillsDir));
 }
 const loadManifest = async (skillsDir) => {
     const path = join(skillsDir, 'taste.manifest.json');
-    const info = await stat(path);
-    const key = `${info.mtimeMs}:${info.size}`;
+    const raw = await manifestText(skillsDir);
+    const digest = createHash('sha256').update(raw).digest('hex');
     const cached = manifestCache.get(path);
-    if (cached !== undefined && cached.key === key)
+    if (cached !== undefined && cached.digest === digest)
         return cached.manifest;
-    const manifest = await readManifest(skillsDir);
-    manifestCache.set(path, { key, manifest });
+    const manifest = parseManifest(raw);
+    manifestCache.set(path, { digest, manifest });
     return manifest;
 };
 const tryLoadManifest = async (skillsDir) => {
@@ -191,7 +210,8 @@ function renderSkillBody(raw, skill, skillDir) {
             '> `copy-lint.mjs` → `taste_copy_lint` (or `/taste-lint`); `motion-lint.mjs` → `taste_motion_lint`;',
             '> `consistency.mjs` → `taste_consistency`; `inspect.mjs` → `taste_inspect`; `gate.mjs` → `taste_gate`',
             '> (or `/taste-gate`); `shoot.mjs` → `taste_shoot`; `rates.mjs` → `taste_rates`; `lineup.mjs` →',
-            '> `taste_lineup`. Use `taste_run` for every other script or asset helper under the skill directory.',
+            '> `taste_lineup`; `perf.mjs` → `taste_perf`. Use `taste_run` for every other script or asset helper',
+            '> under the skill directory.',
             '> The native tools use DSH Taste\'s configured interpreter and browser, keep recent deals and',
             '> scratch files outside the installed package, and report findings separately from execution errors.',
             '> The raw commands are upstream fallback documentation and bypass those DSH settings.',

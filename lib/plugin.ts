@@ -73,7 +73,9 @@ export function activate(ctx: PluginContext, rawConfig: unknown, deps: Activatio
     return exec?.agent?.session?.header?.cwd ?? process.cwd()
   }
 
-  const runner = createRunner(cfg, (spec) => ctx.subprocess.spawn(spec), { skillDir: deps.skillDir })
+  const runner = createRunner(cfg, (spec) => ctx.subprocess.spawn(spec), {
+    ...(deps.skillDir === undefined ? {} : { skillDir: deps.skillDir }),
+  })
   const tools = buildTools(cfg, runner, { ...deps, resolveCwd })
   for (const tool of tools) keep(ctx.tools.register(tool))
   const commands = buildCommands({ tools })

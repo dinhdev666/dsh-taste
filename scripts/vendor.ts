@@ -135,13 +135,19 @@ interface LockFile {
     readonly to: string
     readonly source?: string
     readonly files?: number
+    readonly bytes?: number
     readonly treeHash?: string
   }>
 }
 
 interface ManifestFile {
   readonly skills?: ReadonlyArray<{ readonly dir: string; readonly treeHash?: string }>
-  readonly extras?: ReadonlyArray<{ readonly to: string; readonly treeHash?: string }>
+  readonly extras?: ReadonlyArray<{
+    readonly to: string
+    readonly files?: number
+    readonly bytes?: number
+    readonly treeHash?: string
+  }>
 }
 
 /**
@@ -186,15 +192,24 @@ export function treeHashOf(files: ReadonlyArray<Pick<FileEntry, 'path' | 'hash'>
  * the vendored bytes differ from upstream's.
  */
 export async function assertNoCrlf(root: string): Promise<void> {
-  for (const file of await walkFiles(root)) {
-    const extension = extname(file.path)
-    if (!TEXT_EXTENSIONS.has(extension)) continue
-    const content = await readFile(join(root, ...file.path.split('/')))
-    const index = content.indexOf(13)
-    if (index !== -1) {
-      throw new Error(`dsh-taste: vendored file contains CR at byte ${index}: ${file.path}`)
+  const visit = async (dir: string, prefix: string): Promise<void> => {
+    const entries = (await readdir(dir, { withFileTypes: true }))
+      .sort((a, b) => byCodePoint(a.name, b.name))
+    for (const entry of entries) {
+      const full = join(dir, entry.name)
+      const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`
+      if (entry.isDirectory()) {
+        await visit(full, rel)
+      } else if (entry.isFile() && TEXT_EXTENSIONS.has(extname(entry.name))) {
+        const content = await readFile(full)
+        const index = content.indexOf(13)
+        if (index !== -1) {
+          throw new Error(`dsh-taste: vendored file contains CR at byte ${index}: ${rel}`)
+        }
+      }
     }
   }
+  await visit(root, '')
 }
 
 const stripQuotes = (value: string): string => {
@@ -289,10 +304,7 @@ async function vendorExtras(
   const built: BuiltExtra[] = []
   for (const extra of extras) {
     const fromParts = relativeParts(extra.from, 'extras.from')
-    const toParts = relativeParts(extra.to, 'extras.to')
-    if (toParts[0] === 'skills' || toParts[0] === '.git' || toParts.includes('.vendor-tmp')) {
-      throw new Error(`dsh-taste: extras.to may not write into ${toParts[0]}/: ${extra.to}`)
-    }
+    const toParts = extraDestinationParts(extra.to)
     const from = join(clone, ...fromParts)
     const to = join(ROOT, ...toParts)
     await rm(to, { recursive: true, force: true })
@@ -320,6 +332,18 @@ async function vendorExtras(
     })
   }
   return built
+}
+
+/**
+ * Destinations a vendored extra may own. Everything else is first-party
+ * source and must never be replaced by an upstream copy.
+ */
+export function extraDestinationParts(value: string): string[] {
+  const parts = relativeParts(value, 'extras.to')
+  if (parts[0] !== 'tools' && parts[0] !== 'examples') {
+    throw new Error(`dsh-taste: extras.to must be under tools/ or examples/: ${value}`)
+  }
+  return parts
 }
 
 /**
@@ -487,11 +511,45 @@ export async function checkDrift(options: DriftOptions = {}): Promise<string[]> 
   for (const skill of lock?.skills ?? []) {
     if (!recorded.has(skill.dir)) drift.push(`${skill.dir}: recorded in upstream.lock.json but absent from the manifest`)
   }
+
+  const manifestExtras = new Map(
+    (Array.isArray(manifest.extras) ? manifest.extras : []).map((extra) => [extra.to, extra]),
+  )
+  if (manifest.extras !== undefined && !Array.isArray(manifest.extras)) {
+    drift.push('skills/taste.manifest.json extras is not an array')
+  }
+  const lockExtras = new Map((lock?.extras ?? []).map((extra) => [extra.to, extra]))
+  for (const [to, recordedExtra] of manifestExtras) {
+    const lockedExtra = lockExtras.get(to)
+    if (lockedExtra === undefined) {
+      if (lock !== null) drift.push(`${to}: recorded in the manifest but absent from upstream.lock.json`)
+      continue
+    }
+    if (recordedExtra.treeHash !== lockedExtra.treeHash) {
+      drift.push(`${to}: manifest treeHash does not match upstream.lock.json`)
+    }
+    if (lockedExtra.files !== undefined && recordedExtra.files !== lockedExtra.files) {
+      drift.push(`${to}: manifest records ${String(recordedExtra.files)} files, the lock records ${lockedExtra.files}`)
+    }
+    if (lockedExtra.bytes !== undefined && recordedExtra.bytes !== lockedExtra.bytes) {
+      drift.push(`${to}: manifest records ${String(recordedExtra.bytes)} bytes, the lock records ${lockedExtra.bytes}`)
+    }
+  }
+  for (const to of lockExtras.keys()) {
+    if (!manifestExtras.has(to)) drift.push(`${to}: recorded in upstream.lock.json but absent from the manifest`)
+  }
+
   const repoRoot = options.repoRoot ?? ROOT
   for (const extra of lock?.extras ?? []) {
-    const target = join(repoRoot, ...relativeParts(extra.to, 'extras.to'))
+    let target: string
+    try {
+      target = join(repoRoot, ...extraDestinationParts(extra.to))
+    } catch (error) {
+      drift.push(`${String(extra.to)}: ${(error as Error).message}`)
+      continue
+    }
     if ((await stat(target).catch(() => null))?.isDirectory() !== true) {
-      drift.push(`${extra.to}: recorded in the manifest but missing on disk`)
+      drift.push(`${extra.to}: recorded in upstream.lock.json but missing on disk`)
       continue
     }
     const files = await walkFiles(target)

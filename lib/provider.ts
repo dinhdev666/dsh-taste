@@ -19,7 +19,8 @@
  * which the skill body never includes.
  */
 
-import { readFile, stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type {
   SkillCandidate,
@@ -92,7 +93,7 @@ interface TasteSkillProvider {
 }
 
 interface ManifestCacheEntry {
-  readonly key: string
+  readonly digest: string
   readonly manifest: Manifest
 }
 
@@ -106,26 +107,44 @@ const throwIfAborted = (...signals: Array<AbortSignal | undefined>): void => {
   }
 }
 
+const isSafeSegment = (value: unknown): value is string =>
+  typeof value === 'string' && value !== '' && value !== '.' && value !== '..'
+  && !value.includes('/') && !value.includes('\\') && !value.includes('\0')
+
+const isSafeResourcePath = (value: unknown): value is string => {
+  if (typeof value !== 'string' || value === '' || value.includes('\\') || value.includes('\0')) return false
+  if (value.startsWith('/') || /^[A-Za-z]:/.test(value)) return false
+  return value.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
+}
+
+const isManifestPathList = (value: unknown): value is readonly string[] =>
+  value === undefined || (Array.isArray(value) && value.every(isSafeResourcePath))
+
+const isOptionalCounter = (value: unknown): boolean =>
+  value === undefined || (typeof value === 'number' && Number.isFinite(value) && value >= 0)
+
 const isManifestSkill = (value: unknown): value is ManifestSkill => {
   if (typeof value !== 'object' || value === null) return false
   const entry = value as Partial<ManifestSkill>
-  return typeof entry.dir === 'string' && typeof entry.name === 'string'
+  return isSafeSegment(entry.dir) && typeof entry.name === 'string'
     && typeof entry.description === 'string' && typeof entry.treeHash === 'string'
-    && typeof entry.bodyStart === 'number'
+    && typeof entry.bodyStart === 'number' && Number.isInteger(entry.bodyStart) && entry.bodyStart >= 0
+    && isOptionalCounter(entry.files) && isOptionalCounter(entry.bytes)
+    && isManifestPathList(entry.references) && isManifestPathList(entry.scripts)
+    && isManifestPathList(entry.subskills) && isManifestPathList(entry.tools)
 }
 
-/**
- * Read and validate the generated manifest.
- */
-export async function readManifest(skillsDir: string = SKILLS_DIR): Promise<Manifest> {
+const manifestText = async (skillsDir: string): Promise<string> => {
   const path = join(skillsDir, 'taste.manifest.json')
-  let raw: string
   try {
-    raw = await readFile(path, 'utf8')
+    return await readFile(path, 'utf8')
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? (error as Error).message
     throw new Error(`dsh-taste: skills/taste.manifest.json is missing or unreadable (${code})`)
   }
+}
+
+const parseManifest = (raw: string): Manifest => {
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
@@ -146,14 +165,21 @@ export async function readManifest(skillsDir: string = SKILLS_DIR): Promise<Mani
   return { ...manifest, skills } as Manifest
 }
 
+/**
+ * Read and validate the generated manifest.
+ */
+export async function readManifest(skillsDir: string = SKILLS_DIR): Promise<Manifest> {
+  return parseManifest(await manifestText(skillsDir))
+}
+
 const loadManifest = async (skillsDir: string): Promise<Manifest> => {
   const path = join(skillsDir, 'taste.manifest.json')
-  const info = await stat(path)
-  const key = `${info.mtimeMs}:${info.size}`
+  const raw = await manifestText(skillsDir)
+  const digest = createHash('sha256').update(raw).digest('hex')
   const cached = manifestCache.get(path)
-  if (cached !== undefined && cached.key === key) return cached.manifest
-  const manifest = await readManifest(skillsDir)
-  manifestCache.set(path, { key, manifest })
+  if (cached !== undefined && cached.digest === digest) return cached.manifest
+  const manifest = parseManifest(raw)
+  manifestCache.set(path, { digest, manifest })
   return manifest
 }
 
@@ -279,7 +305,8 @@ function renderSkillBody(raw: string, skill: ManifestSkill, skillDir: string): s
       '> `copy-lint.mjs` → `taste_copy_lint` (or `/taste-lint`); `motion-lint.mjs` → `taste_motion_lint`;',
       '> `consistency.mjs` → `taste_consistency`; `inspect.mjs` → `taste_inspect`; `gate.mjs` → `taste_gate`',
       '> (or `/taste-gate`); `shoot.mjs` → `taste_shoot`; `rates.mjs` → `taste_rates`; `lineup.mjs` →',
-      '> `taste_lineup`. Use `taste_run` for every other script or asset helper under the skill directory.',
+      '> `taste_lineup`; `perf.mjs` → `taste_perf`. Use `taste_run` for every other script or asset helper',
+      '> under the skill directory.',
       '> The native tools use DSH Taste\'s configured interpreter and browser, keep recent deals and',
       '> scratch files outside the installed package, and report findings separately from execution errors.',
       '> The raw commands are upstream fallback documentation and bypass those DSH settings.',

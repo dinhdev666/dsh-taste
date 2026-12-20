@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
 import {
   resolveConfig,
   DEFAULT_COPYWRITING_SKILL_NAME,
@@ -24,6 +25,16 @@ test('stateDir precedence: config, DSH_TASTE_STATE, DSH_HOME', () => {
   assert.equal(resolveConfig({ stateDir: '/state/c' }, { DSH_HOME: '/home/dsh' }).stateDir, '/state/c')
   assert.equal(resolveConfig({}, { DSH_TASTE_STATE: '/state/e', DSH_HOME: '/home/dsh' }).stateDir, '/state/e')
   assert.equal(resolveConfig({}, { DSH_HOME: '/home/dsh' }).stateDir, join('/home/dsh', 'dsh-taste'))
+})
+
+test('path settings expand a leading tilde and resolve relative values', () => {
+  const cfg = resolveConfig({ stateDir: '~/taste-state', nodePath: '~/bin/node', chromePath: 'browsers/chrome' }, {})
+  assert.equal(cfg.stateDir, join(homedir(), 'taste-state'))
+  assert.equal(cfg.nodePath, join(homedir(), 'bin', 'node'))
+  assert.equal(cfg.chromePath, resolve('browsers/chrome'))
+  assert.equal(resolveConfig({}, { DSH_HOME: '~/dsh-home' }).stateDir, join(homedir(), 'dsh-home', 'dsh-taste'))
+  assert.equal(resolveConfig({}, { DSH_TASTE_STATE: 'relative-state' }).stateDir, resolve('relative-state'))
+  assert.equal(resolveConfig({}, { DSH_TASTE_NODE: '~/tools/node' }).nodePath, join(homedir(), 'tools', 'node'))
 })
 
 test('the two served skill names must be distinct kebab-case', () => {

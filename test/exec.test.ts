@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveConfig } from '../lib/config.js'
@@ -24,7 +24,7 @@ const CFG = resolveConfig({}, {})
 const runner = (cfg: PluginConfig, options: { skillDir?: string } = {}) => createRunner(cfg, seamSpawn, {
   maxStdoutBytes: 8192,
   maxStderrBytes: 2048,
-  skillDir: options.skillDir,
+  ...(options.skillDir === undefined ? {} : { skillDir: options.skillDir }),
 })
 
 test('argv is passed verbatim, including spaces and backslashes', async () => {
@@ -180,4 +180,88 @@ test('a caller cancellation aborts the child and is not a script conclusion', as
   assert.equal(result.ok, false)
   assert.equal(result.timedOut, false)
   await rm(dir, { recursive: true, force: true })
+})
+
+test('a pre-aborted signal is ABORTED without spawning', async () => {
+  const dir = await skillsFixture()
+  const controller = new AbortController()
+  controller.abort(new Error('stop now'))
+  let spawned = false
+  const result = await createRunner(CFG, () => {
+    spawned = true
+    throw new Error('the spawner must not be called')
+  }, { skillDir: dir }).run({ script: 'scripts/ok.mjs', cwd: dir, signal: controller.signal })
+  assert.equal(spawned, false)
+  assert.equal(result.state, 'ABORTED')
+  assert.equal(result.ok, false)
+  assert.match(result.stderr, /stop now/)
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('a managed range that outlives the deadline is TIMED_OUT', async () => {
+  const dir = await skillsFixture()
+  let observed: AbortSignal | undefined
+  const spySpawn = (spec: ScriptSpawnSpec) => {
+    const handle = seamSpawn(spec)
+    return {
+      ...handle,
+      waitForExit: (signal?: AbortSignal) => {
+        observed = signal
+        return new Promise<boolean>((resolve) => {
+          if (signal?.aborted === true) resolve(false)
+          else signal?.addEventListener('abort', () => resolve(false), { once: true })
+        })
+      },
+    }
+  }
+  const result = await createRunner(CFG, spySpawn, { skillDir: dir })
+    .run({ script: 'scripts/sleep.mjs', cwd: dir, timeoutMs: 150 })
+  assert.ok(observed)
+  assert.equal(result.state, 'TIMED_OUT')
+  assert.equal(result.timedOut, true)
+  assert.equal(result.ok, false)
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('a cancellation while the managed range drains is ABORTED', async () => {
+  const dir = await skillsFixture()
+  const controller = new AbortController()
+  const spySpawn = (spec: ScriptSpawnSpec) => {
+    const handle = seamSpawn(spec)
+    return {
+      ...handle,
+      waitForExit: (signal?: AbortSignal) => new Promise<boolean>((resolve) => {
+        if (signal?.aborted === true) resolve(false)
+        else signal?.addEventListener('abort', () => resolve(false), { once: true })
+      }),
+    }
+  }
+  const pending = createRunner(CFG, spySpawn, { skillDir: dir })
+    .run({ script: 'scripts/ok.mjs', cwd: dir, signal: controller.signal })
+  setTimeout(() => controller.abort(), 20)
+  const result = await pending
+  assert.equal(result.state, 'ABORTED')
+  assert.equal(result.ok, false)
+  assert.equal(result.timedOut, false)
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('a symlink inside the skill tree cannot escape it', async (t) => {
+  const dir = await skillsFixture()
+  const outside = await mkdtemp(join(tmpdir(), 'taste-outside-'))
+  await writeFile(join(outside, 'evil.mjs'), 'process.stdout.write("ESCAPED")\n')
+  try {
+    await symlink(join(outside, 'evil.mjs'), join(dir, 'scripts', 'link.mjs'), 'file')
+  } catch {
+    await rm(dir, { recursive: true, force: true })
+    await rm(outside, { recursive: true, force: true })
+    t.skip('symlinks are unavailable on this platform')
+    return
+  }
+  const result = await runner(CFG, { skillDir: dir }).run({ script: 'scripts/link.mjs', cwd: dir })
+  assert.equal(result.ok, false)
+  assert.equal(result.stdout, '')
+  assert.match(result.stderr, /escapes the skill directory/)
+  await rm(dir, { recursive: true, force: true })
+  await rm(outside, { recursive: true, force: true })
 })
