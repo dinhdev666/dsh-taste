@@ -215,7 +215,7 @@ test('a managed range that outlives the deadline is TIMED_OUT', async () => {
     }
   }
   const result = await createRunner(CFG, spySpawn, { skillDir: dir })
-    .run({ script: 'scripts/ok.mjs', cwd: dir, timeoutMs: 100 })
+    .run({ script: 'scripts/sleep.mjs', cwd: dir, timeoutMs: 150 })
   assert.ok(observed)
   assert.equal(result.state, 'TIMED_OUT')
   assert.equal(result.timedOut, true)
