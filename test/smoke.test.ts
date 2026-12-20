@@ -65,7 +65,11 @@ test('copy-lint clears the clean page and fails the salted one', async () => {
 test('a browser check runs only when opted in', { skip: process.env.TASTE_BROWSER_TESTS !== '1' }, async () => {
   const result = await runner().run({
     script: 'scripts/consistency.mjs',
-    args: [fixture('clean.html'), '--quick', '--profile', `${cwd}/.taste-skill/smoke-profile`],
+    args: [
+      fixture('clean.html'), '--quick',
+      '--profile', join(stateDir, 'smoke-profile'),
+      '--out', join(stateDir, 'consistency-smoke'),
+    ],
     cwd,
     timeoutMs: 600000,
   })
