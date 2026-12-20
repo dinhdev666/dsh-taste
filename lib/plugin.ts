@@ -65,7 +65,8 @@ export function activate(ctx: PluginContext, rawConfig: unknown, deps: Activatio
     if (service?.ensure !== undefined && exec?.agent !== undefined) {
       try {
         return await service.ensure(exec.agent, exec.signal)
-      } catch {
+      } catch (error) {
+        if (exec.signal?.aborted === true) throw error
         // Fall through to the header, which is the original project directory.
       }
     }

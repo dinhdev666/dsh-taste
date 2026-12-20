@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveConfig } from '../lib/config.js'
 import { buildTools, flagify, TOOL_NAMES } from '../lib/tools.js'
+import { SPECS } from '../lib/tool-specs.js'
 
 const defineTool = (options: any) => options
 const CFG = resolveConfig({}, {})
@@ -20,7 +21,7 @@ const runner: any = {
     truncated: false,
     timedOut: false,
     spawnFailed: false,
-    spillPath: undefined,
+    spillPath: null,
     durationMs: 1,
   }),
 }
@@ -29,12 +30,15 @@ const textOf = (tool: any, value: unknown): string => tool.output.render({}, val
   .map((block: any) => block.text)
   .join('\n')
 
-test('all nine tools are built, named and serialized', () => {
+test('all thirteen tools are built, named and serialized', () => {
   const built = tools()
-  assert.equal(built.length, 9)
+  assert.equal(built.length, 13)
   assert.deepEqual(built.map((t) => t.name), [...TOOL_NAMES])
   assert.equal(TOOL_NAMES.includes('taste_style' as any), true)
   assert.equal(TOOL_NAMES.includes('taste_look' as any), true)
+  for (const name of ['taste_motion_lint', 'taste_inspect', 'taste_rates', 'taste_lineup']) {
+    assert.equal(TOOL_NAMES.includes(name as any), true)
+  }
   for (const tool of built) {
     assert.equal(typeof tool.description, 'string')
     assert.equal(tool.description.length > 20, true)
@@ -53,7 +57,11 @@ test('required parameters are declared required', () => {
   assert.equal(byName.taste_start.parameters.mode.required, true)
   assert.equal(byName.taste_style.parameters.kind.required, true)
   assert.equal(byName.taste_style.parameters.brief.required, true)
-  assert.equal(byName.taste_look.parameters.target.required, true)
+  assert.equal(byName.taste_motion_lint.parameters.targets.required, true)
+  assert.equal(byName.taste_inspect.parameters.target.required, true)
+  assert.equal(byName.taste_lineup.parameters.reports.required, true)
+  assert.equal(byName.taste_look.parameters.target.required, undefined)
+  assert.equal(byName.taste_rates.parameters.input.required, undefined)
   assert.equal(byName.taste_run.parameters.script.required, true)
   assert.equal(byName.taste_run.parameters.args.required, true)
 })
@@ -68,6 +76,26 @@ test('2.6 parameter shapes: plan mode, style enums, repeat flags and tile direct
   assert.equal(byName.taste_look.parameters.task.type, 'array')
   assert.equal(byName.taste_shoot.parameters.tiles.type, 'string')
   assert.equal(byName.taste_gate.parameters.start.type, 'string')
+})
+
+test('latest 2.6 options are typed without stale flags', () => {
+  const byName: Record<string, any> = Object.fromEntries(tools().map((t) => [t.name, t]))
+  const start = byName.taste_start.parameters
+  for (const key of ['kind', 'brand', 'noMono', 'actionColour', 'primary', 'noRecord', 'seed', 'name', 'subjects', 'picture', 'view', 'opening']) {
+    assert.equal(start[key] !== undefined, true, `taste_start.${key}`)
+  }
+  assert.equal(SPECS.taste_copy_lint!.fields.page!.flag, '--page')
+  const consistency = byName.taste_consistency.parameters
+  for (const key of ['narrow', 'noNarrow', 'noArea', 'noBasics', 'noStory', 'noChoices', 'noRules', 'noMotion', 'noFinish', 'noPictures2', 'noPhone2', 'noStudy', 'noScreens', 'noSlips']) {
+    assert.equal(consistency[key] !== undefined, true, `taste_consistency.${key}`)
+  }
+  assert.equal(consistency.noTiles, undefined)
+  const gate = byName.taste_gate.parameters
+  assert.equal(SPECS.taste_gate!.fields.page!.flag, '--page')
+  assert.equal(SPECS.taste_gate!.fields.fingerprint!.flag, '--fingerprint')
+  assert.equal(gate.json, undefined)
+  assert.equal(byName.taste_look.parameters.target.required, undefined)
+  assert.match(byName.taste_look.description, /trusted local build/)
 })
 
 test('parameter values become flags in a stable order', () => {
@@ -106,6 +134,40 @@ test('argv shapes for 2.6 style, plan, look, gate start and shoot', async () => 
   assert.deepEqual(seen[4], ['--url', 'index.html', '--out', 'shot.png', '--w', '390', '--tiles', 'tiles dir', '--no-tiles'])
 })
 
+test('argv shapes for latest start, gate, inspect, rates, motion lint and lineup', async () => {
+  const seen: any[] = []
+  const spy = {
+    run: async (request: any) => {
+      seen.push(request)
+      return { ...(await runner.run(request)), argv: request.args }
+    },
+  }
+  const built: any[] = buildTools(CFG, spy, { defineTool, resolveCwd: async () => '/work' })
+  const byName: Record<string, any> = Object.fromEntries(built.map((t) => [t.name, t]))
+  await byName.taste_start.execute({
+    mode: 'plan', kind: 'product', opening: 'none', actionColour: 'ink', primary: 'Buy the kit', noMono: true,
+    noRecord: true, seed: 'replay-1', name: 'Atlas', subjects: 2, picture: 'field', view: 'wide',
+  }, {})
+  await byName.taste_gate.execute({ target: 'index.html', page: 'product', fingerprint: true }, {})
+  await byName.taste_inspect.execute({ target: 'index.html', round: true, strip: true, out: 'shots/inspect', port: 5301 }, {})
+  await byName.taste_rates.execute({ example: true, json: true }, {})
+  await byName.taste_motion_lint.execute({ targets: ['index.html', 'app.css'], kind: 'product', kit: true, json: true }, {})
+  await byName.taste_lineup.execute({ reports: ['a/report.json', 'b/report.json'], screens: true }, {})
+  assert.deepEqual(seen[0].args, [
+    'plan', '--kind', 'product', '--opening', 'none', '--action-colour', 'ink',
+    '--primary', 'Buy the kit', '--no-mono', '--no-record', '--seed', 'replay-1', '--name', 'Atlas',
+    '--subjects', '2', '--picture', 'field', '--view', 'wide',
+  ])
+  assert.deepEqual(seen[1].args, ['index.html', '--page', 'product', '--fingerprint'])
+  assert.deepEqual(seen[2].args, ['index.html', '--round', '--strip', '--out', 'shots/inspect', '--port', '5301'])
+  assert.deepEqual(seen[3].args, ['--example', '--json'])
+  assert.deepEqual(seen[4].args, ['index.html', 'app.css', '--kind', 'product', '--kit', '--json'])
+  assert.deepEqual(seen[5].args, ['--screens', 'a/report.json', 'b/report.json'])
+  assert.equal(seen[5].script, 'tools/lineup.mjs')
+  assert.equal(seen[5].scope, 'package')
+  assert.equal(seen.some((request) => request.scope === 'package' && request.script !== 'tools/lineup.mjs'), false)
+})
+
 test('render reports state, exit code, stdout and the findings note', async () => {
   const gate = tools().find((t) => t.name === 'taste_gate')
   const value = await gate.execute({ target: 'index.html' }, {})
@@ -118,13 +180,31 @@ test('render reports state, exit code, stdout and the findings note', async () =
 
 test('taste_run refuses a path outside the skill and accepts a nested script', async () => {
   const run = tools().find((t) => t.name === 'taste_run')
-  const rejected = await run.execute({ script: '../evil.mjs', args: [] }, {})
-  assert.equal(rejected.ok, false)
-  assert.equal(rejected.spawnFailed, true)
+  await assert.rejects(() => run.execute({ script: '../evil.mjs', args: [] }, {}), /escapes the skill directory/)
   const accepted = await run.execute({ script: 'assets/layout/deal.mjs', args: ['--type', 'software'] }, {})
   assert.equal(accepted.ok, true)
   const newTool = await run.execute({ script: 'tools/draw.mjs', args: ['--help'] }, {})
   assert.equal(newTool.ok, true)
+})
+
+test('execution failures throw for DSH while findings remain successful conclusions', async () => {
+  const cfg = resolveConfig({}, {})
+  const scripted = (value: any) => buildTools(cfg, { run: async () => value } as any, { defineTool }) as any[]
+  const gate = scripted({
+    ok: true, state: 'FAIL', script: 'scripts/gate.mjs', argv: ['gate.mjs'], exitCode: 1,
+    signal: null, timedOut: false, spawnFailed: false, stdout: 'GATE: FAIL 2', stderr: '',
+    truncated: false, spillPath: null, durationMs: 1,
+  }).find((tool) => tool.name === 'taste_gate')
+  const finding = await gate.execute({ target: 'index.html' }, {})
+  assert.equal(finding.state, 'FAIL')
+  assert.equal(finding.ok, true)
+
+  const failed = scripted({
+    ok: false, state: 'ERROR', script: 'scripts/style.mjs', argv: ['style.mjs'], exitCode: 1,
+    signal: null, timedOut: false, spawnFailed: false, stdout: '', stderr: 'bad brief',
+    truncated: false, spillPath: null, durationMs: 1,
+  }).find((tool) => tool.name === 'taste_style')
+  await assert.rejects(() => failed.execute({ kind: 'site', brief: 'x' }, {}), /DSH Taste taste_style — ERROR[\s\S]*bad brief/)
 })
 
 test('taste_status reports the interpreter, vendored commit and both skills', async () => {
@@ -142,11 +222,15 @@ test('taste_status reports the interpreter, vendored commit and both skills', as
   assert.equal(value.skills[0].upstreamName, 'design-taste-frontend')
   assert.equal(value.skills[0].primary, true)
   assert.equal(value.skills[1].primary, false)
+  assert.deepEqual(value.extras.map((extra: any) => extra.to), ['tools', 'examples/v2.6'])
+  assert.equal(value.replayPath.endsWith(join('tools', 'replay.html')), true)
   const text = textOf(status, value)
   assert.match(text, /node/i)
   assert.match(text, /^DSH Taste \d+\.\d+\.\d+/)
   assert.match(text, /dsh-taste \(upstream design-taste-frontend\)/)
   assert.match(text, /taste-copywriting at /)
+  assert.match(text, /upstream extras:[\s\S]*tools at /)
+  assert.match(text, /motion review viewer: .*replay\.html/)
 })
 
 test('taste_status says whether the configured interpreter exists', async () => {
@@ -194,4 +278,19 @@ test('the working directory comes from the resolver, not the session header', as
   const built: any[] = buildTools(CFG, spyRunner, { defineTool, resolveCwd: async () => '/resolved/dir' })
   await built.find((t) => t.name === 'taste_copy_lint').execute({ targets: ['a.html'] }, { agent: { session: { header: { cwd: '/header/dir' } } } })
   assert.deepEqual(seen, ['/resolved/dir'])
+})
+
+test('tool results contain only lossless JSON values', async () => {
+  const status = tools().find((tool) => tool.name === 'taste_status')
+  const statusValue = await status.execute({}, {})
+  const lint = tools().find((tool) => tool.name === 'taste_copy_lint')
+  const lintValue = await lint.execute({ targets: ['index.html'] }, {})
+  for (const value of [statusValue, lintValue]) {
+    assert.equal(Object.values(value).every((entry) => entry !== undefined), true)
+    assert.deepEqual(JSON.parse(JSON.stringify(value)), value)
+    assert.equal(typeof value.spillPath === 'undefined' && 'spillPath' in value, false)
+  }
+  const aborted = new AbortController()
+  aborted.abort(new Error('stop status'))
+  await assert.rejects(() => status.execute({}, { signal: aborted.signal }), /stop status/)
 })

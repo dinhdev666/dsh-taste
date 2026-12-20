@@ -4,10 +4,10 @@
  * The vendored tree is byte-identical to upstream, so everything upstream
  * cannot say for itself is added here, at serve time:
  *   - this module replaces the literal `<skill>` token with the real directory
- *     (upstream's hosts substitute an environment variable; DSH has none);
- *   - a preamble defines that directory for the whole skill, including the
- *     `references/*.md` files the model reads straight from disk, where no
- *     substitution can happen;
+ *     (DSH supplies the base directory but no such token variable);
+ *   - a preamble routes the workflow through DSH's native tools and defines the
+ *     directory for the whole skill, including raw reference and subskill files
+ *     read straight from disk, where no substitution can happen;
  *   - a file index saves the model from guessing reference, subskill, tool and
  *     script names.
  *
@@ -28,7 +28,7 @@ import type {
   SkillSummary,
 } from '@deepseek-ai/dsh-skill'
 import type { PluginConfig } from './config.js'
-import { isTruthyFlag } from './frontmatter.js'
+import { frontmatterBoolean } from './frontmatter.js'
 import { SKILLS_DIR } from './paths.js'
 
 export const PROVIDER_NAME = 'taste-provider'
@@ -68,6 +68,14 @@ export interface Manifest {
   readonly sources?: readonly ManifestSource[]
   readonly skipped?: readonly unknown[]
   readonly skills: readonly ManifestSkill[]
+  readonly extras?: ReadonlyArray<{
+    readonly from: string
+    readonly to: string
+    readonly source: string
+    readonly files: number
+    readonly bytes: number
+    readonly treeHash: string
+  }>
 }
 
 /** The subset of the registry lifecycle control this provider uses. */
@@ -201,9 +209,16 @@ export function stripFrontmatter(raw: string, bodyStart: number): string {
  * takes effect without a reinstall. `undefined` means the field is absent.
  */
 export function frontmatterModelInvocable(raw: string): boolean | undefined {
-  const match = /^disable-model-invocation:[ \t]*(\S+)[ \t]*$/m.exec(raw)
-  if (match === null) return undefined
-  return !isTruthyFlag(match[1] as string)
+  const value = frontmatterBoolean(raw, 'disable-model-invocation')
+  return value === undefined ? undefined : !value
+}
+
+/**
+ * Live read of `user-invocable`. When absent, undefined keeps the manifest
+ * default, matching the model-invocation policy.
+ */
+export function frontmatterUserInvocable(raw: string): boolean | undefined {
+  return frontmatterBoolean(raw, 'user-invocable')
 }
 
 /** Absolute paths and service files the model may want to read or run. */
@@ -258,10 +273,25 @@ function renderSkillBody(raw: string, skill: ManifestSkill, skillDir: string): s
   const needsPreamble = stripped.includes('<skill>') || (skill.references?.length ?? 0) > 0
   const preamble = needsPreamble
     ? [
-      '> **Skill directory.** This skill ships inside the plugin package. The placeholder token',
-      '> (angle brackets around "skill") that appears below and in every file under `references/` means',
-      `> \`${directory}\` — forward slashes, valid on Windows and POSIX alike. Run the scripts with that`,
-      `> absolute path, for example \`node ${directory}/scripts/gate.mjs\`.`,
+      '> **DSH Taste adapter.** This skill runs inside DeepSeek Harness. Prefer the native `taste_*` tools',
+      '> whenever the upstream workflow below or a reference file shows a raw `node ...` command:',
+      '> `style.mjs` → `taste_style`; `start.mjs` (every mode) → `taste_start`; `look.mjs` → `taste_look`;',
+      '> `copy-lint.mjs` → `taste_copy_lint` (or `/taste-lint`); `motion-lint.mjs` → `taste_motion_lint`;',
+      '> `consistency.mjs` → `taste_consistency`; `inspect.mjs` → `taste_inspect`; `gate.mjs` → `taste_gate`',
+      '> (or `/taste-gate`); `shoot.mjs` → `taste_shoot`; `rates.mjs` → `taste_rates`; `lineup.mjs` →',
+      '> `taste_lineup`. Use `taste_run` for every other script or asset helper under the skill directory.',
+      '> The native tools use DSH Taste\'s configured interpreter and browser, keep recent deals and',
+      '> scratch files outside the installed package, and report findings separately from execution errors.',
+      '> The raw commands are upstream fallback documentation and bypass those DSH settings.',
+      '>',
+      '> DSH does not run the upstream Claude Code Stop hook. Arm a build with `taste_gate` or',
+      '> `/taste-gate`, then run the finish gate explicitly before claiming the page is finished.',
+      '>',
+      '> **Skill directory.** DSH supplies the base directory above. The placeholder token (angle brackets',
+      '> around "skill") is replaced in this body and may still appear verbatim in raw files under',
+      `> \`references/\`, \`subskills/\` and \`assets/\`; it means \`${directory}\`. Quote that absolute path in`,
+      `> shell examples, for example \`node "${directory}/scripts/perf.mjs"\`. Forward slashes are valid on`,
+      '> Windows and POSIX alike.',
       '',
     ].join('\n')
     : ''
@@ -272,14 +302,14 @@ const summaryOf = (
   skill: ManifestSkill,
   skillDir: string,
   cfg: PluginConfig,
-  modelInvocable: boolean,
+  invocation: { readonly modelInvocable: boolean; readonly userInvocable: boolean },
 ): SkillSummary => ({
   name: servedName(cfg, skill),
   description: skill.description,
   ...(skill.whenToUse ? { whenToUse: skill.whenToUse } : {}),
   invocation: {
-    modelInvocable,
-    userInvocable: skill.userInvocable !== false,
+    modelInvocable: invocation.modelInvocable,
+    userInvocable: invocation.userInvocable,
   },
   source: 'bundled',
   provider: PROVIDER_NAME,
@@ -287,19 +317,30 @@ const summaryOf = (
   resourceBase: { kind: 'directory', path: skillDir },
 })
 
-const readModelInvocable = async (skillDir: string, skill: ManifestSkill): Promise<boolean> => {
+const readInvocation = async (
+  skillDir: string,
+  skill: ManifestSkill,
+): Promise<{ readonly modelInvocable: boolean; readonly userInvocable: boolean }> => {
   try {
     const raw = await readFile(join(skillDir, 'SKILL.md'), 'utf8')
-    return modelInvocableOf(raw, skill)
+    return invocationOf(raw, skill)
   } catch {
     // The manifest default stands when the file cannot be read; get() reports
     // the skill as unloadable instead.
-    return skill.modelInvocable !== false
+    return {
+      modelInvocable: skill.modelInvocable !== false,
+      userInvocable: skill.userInvocable !== false,
+    }
   }
 }
 
-const modelInvocableOf = (raw: string, skill: ManifestSkill): boolean =>
-  frontmatterModelInvocable(raw) ?? skill.modelInvocable !== false
+const invocationOf = (
+  raw: string,
+  skill: ManifestSkill,
+): { readonly modelInvocable: boolean; readonly userInvocable: boolean } => ({
+  modelInvocable: frontmatterModelInvocable(raw) ?? skill.modelInvocable !== false,
+  userInvocable: frontmatterUserInvocable(raw) ?? skill.userInvocable !== false,
+})
 
 /**
  * Build the provider the registry calls.
@@ -327,10 +368,10 @@ export function createSkillProvider(
       let secondary = 0
       for (const skill of ordered) {
         const skillDir = join(skillsDir, skill.dir)
-        const modelInvocable = await readModelInvocable(skillDir, skill)
+        const invocation = await readInvocation(skillDir, skill)
         const rank = skill.primary === true ? cfg.rank : cfg.rank + (secondary += 1)
         candidates.push({
-          ...summaryOf(skill, skillDir, cfg, modelInvocable),
+          ...summaryOf(skill, skillDir, cfg, invocation),
           rank,
           locator: { dir: skill.dir, treeHash: skill.treeHash },
         })
@@ -358,7 +399,7 @@ export function createSkillProvider(
         skill,
         skillDir,
         cfg,
-        modelInvocableOf(raw, skill),
+        invocationOf(raw, skill),
       )
       const definition: SkillDefinition = {
         ...summary,

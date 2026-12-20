@@ -14,7 +14,7 @@ import { errorMessage } from './errors.js'
 import { SPECS } from './tool-specs.js'
 import type { ToolSpec } from './tool-specs.js'
 
-const GATE_HINT = '<page or URL> [--start <page or URL>] [--root <dir>] [--kind <kind>] [--rounds <n>] [--quick] [--done "<words>"] [--json]'
+const GATE_HINT = '<page or URL> [--start <page or URL>] [--root <dir>] [--kind <kind>] [--rounds <n>] [--quick] [--done "<words>"] [--fingerprint]'
 const LINT_HINT = '<file or directory…> [--kind <kind>] [--category "<what is sold>"] [--year <year>] [--json]'
 
 interface CommandTool {
@@ -170,14 +170,14 @@ export function buildCommands({ tools }: CommandDeps): CommandDefinition[] {
   return [
     {
       name: 'taste-gate',
-      description: 'Arm a build or run the finish gate on a page and print its conclusion: PASS, FAIL, OPEN, SETUP, ERROR, OFF or DONE.',
+      description: 'Arm a build or run the finish gate on a page and print its conclusion: PASS, FAIL, OPEN, SETUP, ERROR, OFF, DONE or QUICK.',
       input: { hint: GATE_HINT },
       handler: handlerFor(gate, (raw) => {
         const { flags, rest } = parseFlags(splitArgs(raw), gateFlags.booleans, gateFlags.values)
         const target = rest[0]
         // `gate.mjs --done "<words>"` closes a build, and `--start <page>`
         // arms one; both are valid calls with no positional page.
-        if (target === undefined && flags.done === undefined && flags.start === undefined) {
+        if (target === undefined && flags.done === undefined && flags.start === undefined && flags.fingerprint === undefined) {
           return { error: `Usage: /taste-gate ${GATE_HINT}` }
         }
         return { args: { ...(target === undefined ? {} : { target }), ...flags, args: rest.slice(1) } }
