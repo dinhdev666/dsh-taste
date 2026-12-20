@@ -14,7 +14,7 @@
  */
 import { basename, isAbsolute, join, resolve, sep } from 'node:path';
 import { errorMessage } from './errors.js';
-import { SKILLS_DIR } from './paths.js';
+import { ROOT, SKILLS_DIR } from './paths.js';
 import { skillDirectory } from './provider.js';
 const DEFAULT_MAX_STDOUT_BYTES = 8 * 1024 * 1024;
 const DEFAULT_MAX_STDERR_BYTES = 2 * 1024 * 1024;
@@ -22,16 +22,52 @@ const SPILL_FACTOR = 8;
 /** Exit code → state, for scripts whose vocabulary the design pins. */
 const EXIT_STATES = {
     'copy-lint.mjs': { 0: 'CLEAN', 1: 'FINDINGS', 2: 'USAGE' },
+    'motion-lint.mjs': { 0: 'OK', 1: 'FINDINGS', 2: 'USAGE' },
+    'svg-quality.mjs': { 0: 'OK', 1: 'FINDINGS', 2: 'USAGE' },
     'consistency.mjs': { 0: 'CLEAN', 1: 'FAIL', 2: 'USAGE', 130: 'INTERRUPTED' },
-    'shoot.mjs': { 0: 'OK', 1: 'USAGE', 2: 'TIMED_OUT' },
-    'perf.mjs': { 0: 'OK', 1: 'USAGE', 2: 'TIMED_OUT' },
-    'start.mjs': { 0: 'OK', 1: 'USAGE', 2: 'USAGE' },
+    // shoot exits 1 for usage or a failed capture and 2 for a timeout or a page
+    // outside --root; neither is a conclusion about the page.
+    'shoot.mjs': { 0: 'OK', 1: 'ERROR', 2: 'ERROR' },
+    'start.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
     // style.mjs exits 1 for invalid options or a failed run; that is not a
     // finding about a page, so it stays a tool error.
     'style.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
     // look.mjs exits 1 when a layout breaks or a task step fails, which is a
     // conclusion about the page, and 2 when the check could not complete.
-    'look.mjs': { 0: 'OK', 1: 'FAIL', 2: 'USAGE' },
+    'look.mjs': { 0: 'OK', 1: 'FAIL', 2: 'ERROR' },
+    // The close look, the lineup comparator and the authoring helpers use exit
+    // 1 for a failed run, not a finding about the page.
+    'inspect.mjs': { 0: 'OK', 1: 'ERROR' },
+    'lineup.mjs': { 0: 'OK', 1: 'ERROR' },
+    'rates.mjs': { 0: 'OK', 1: 'ERROR' },
+    'aperture.mjs': { 0: 'OK', 1: 'ERROR' },
+    'button.mjs': { 0: 'OK', 1: 'ERROR' },
+    'cast.mjs': { 0: 'OK', 1: 'ERROR' },
+    'gradient.mjs': { 0: 'OK', 1: 'ERROR' },
+    'ground.mjs': { 0: 'OK', 2: 'ERROR' },
+    'icons.mjs': { 0: 'OK', 1: 'ERROR' },
+    'ink.mjs': { 0: 'OK', 1: 'ERROR' },
+    'layout.mjs': { 0: 'OK', 1: 'ERROR' },
+    'mascot.mjs': { 0: 'OK', 1: 'ERROR' },
+    'moments.mjs': { 0: 'OK', 2: 'TIMED_OUT' },
+    'paint.mjs': { 0: 'OK', 1: 'ERROR' },
+    'photos.mjs': { 0: 'OK', 1: 'ERROR' },
+    'poster.mjs': { 0: 'OK', 1: 'ERROR' },
+    'sign.mjs': { 0: 'OK', 1: 'ERROR' },
+    'story.mjs': { 0: 'OK', 1: 'ERROR', 2: 'ERROR' },
+    'three-poster.mjs': { 0: 'OK', 1: 'ERROR', 2: 'TIMED_OUT' },
+    'effects.mjs': { 0: 'OK', 1: 'ERROR' },
+    'architecture.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+    'blocks-index.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+    'idea-check.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+    'library.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+    'move-deal.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+    'openings.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+    'picture-idea.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+    'scenes-index.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+    'section-index.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+    'story-motion.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+    'studied-import.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
 };
 /**
  * Exit codes that mean the same thing for every upstream script: 2 is the
@@ -40,9 +76,11 @@ const EXIT_STATES = {
 const DEFAULT_EXIT_STATES = { 0: 'OK', 2: 'USAGE' };
 /** States that are a conclusion about the page, not a failure to run. */
 const CONCLUSION_STATES = new Set([
-    'CLEAN', 'FINDINGS', 'PASS', 'FAIL', 'OPEN', 'SETUP', 'OFF', 'DONE', 'OK', 'INTERRUPTED',
+    'CLEAN', 'FINDINGS', 'PASS', 'FAIL', 'OPEN', 'SETUP', 'OFF', 'DONE', 'QUICK', 'OK', 'INTERRUPTED',
 ]);
-const GATE_LINE = /^GATE:\s*(PASS|FAIL|OPEN|SETUP|ERROR|OFF|DONE)\s*$/m;
+// Upstream prints counts and explanations after the verdict word, for example
+// "GATE: OPEN 2 (rounds used up)" or "GATE: OFF (no build active)".
+const GATE_LINE = /^GATE:\s*(PASS|FAIL|OPEN|SETUP|ERROR|OFF|DONE|QUICK)\b/m;
 const stateForGate = (exitCode, stdout) => {
     const printed = GATE_LINE.exec(stdout ?? '')?.[1];
     if (printed !== undefined)
@@ -64,6 +102,29 @@ export function stateOf(scriptName, exitCode, facts = {}) {
     const name = basename(String(scriptName));
     if (name === 'gate.mjs')
         return stateForGate(exitCode, facts.stdout);
+    // These tools use exit 1 for both findings and failed runs. Their stdout
+    // distinguishes a reported finding from an operational failure on stderr.
+    const stdout = facts.stdout ?? '';
+    if (name === 'perf.mjs') {
+        if (exitCode === 0)
+            return 'OK';
+        if (exitCode === 1 && /^SUMMARY .*-> FAIL\b/m.test(stdout))
+            return 'FAIL';
+        return 'ERROR';
+    }
+    if (name === 'ground.mjs' && exitCode === 1) {
+        return /^FAIL\b/m.test(stdout) ? 'FAIL' : 'ERROR';
+    }
+    if (name === 'moments.mjs' && exitCode === 1) {
+        return /\bFAULT\b/.test(stdout) ? 'FAIL' : 'ERROR';
+    }
+    if (name === 'type.mjs') {
+        if (exitCode === 0)
+            return 'OK';
+        if (exitCode === 1 && /\bto fix\b/.test(stdout))
+            return 'FINDINGS';
+        return 'ERROR';
+    }
     const mapped = EXIT_STATES[name]?.[exitCode];
     if (mapped !== undefined)
         return mapped;
@@ -93,9 +154,9 @@ export function resolveScriptPath(skillsDir, relative) {
 }
 const readCollected = (reader) => {
     if (reader === undefined)
-        return { text: '', lossy: false, spillPath: undefined };
+        return { text: '', lossy: false, spillPath: null };
     const read = reader.readFrom(0);
-    return { text: read.text ?? '', lossy: read.lossy === true, spillPath: read.spillPath };
+    return { text: read.text ?? '', lossy: read.lossy === true, spillPath: read.spillPath ?? null };
 };
 /**
  * Environment that keeps upstream 2.6 state out of the installed package.
@@ -135,7 +196,8 @@ export function createRunner(cfg, spawn, options = {}) {
             const started = Date.now();
             let scriptPath = request.script;
             try {
-                scriptPath = resolveScriptPath(await baseDir(), request.script);
+                const base = request.scope === 'package' ? ROOT : await baseDir();
+                scriptPath = resolveScriptPath(base, request.script);
             }
             catch (error) {
                 return failure(request, scriptPath, errorMessage(error), started);
@@ -175,6 +237,14 @@ export function createRunner(cfg, spawn, options = {}) {
             catch (error) {
                 return failure(request, scriptPath, errorMessage(error), started);
             }
+            if (typeof handle.waitForExit === 'function') {
+                try {
+                    await handle.waitForExit();
+                }
+                catch (error) {
+                    return failure(request, scriptPath, errorMessage(error), started);
+                }
+            }
             const stdout = readCollected(handle.collected?.stdout);
             const stderr = readCollected(handle.collected?.stderr);
             const timedOut = deadline.aborted && request.signal?.aborted !== true;
@@ -194,7 +264,7 @@ export function createRunner(cfg, spawn, options = {}) {
                 stdout: stdout.text,
                 stderr: stderr.text,
                 truncated: stdout.lossy || stderr.lossy,
-                spillPath: stdout.spillPath ?? stderr.spillPath,
+                spillPath: stdout.spillPath ?? stderr.spillPath ?? null,
                 durationMs: Date.now() - started,
             };
         },
@@ -218,7 +288,7 @@ export function failureResult(script, argv, message, durationMs = 0) {
         stdout: '',
         stderr: message,
         truncated: false,
-        spillPath: undefined,
+        spillPath: null,
         durationMs,
     };
 }

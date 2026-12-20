@@ -36,7 +36,7 @@ function fakeCtx(): any {
   }
 }
 
-test('activate registers one provider, nine tools and two commands', () => {
+test('activate registers one provider, thirteen tools and two commands', () => {
   const ctx = fakeCtx()
   activate(ctx, {}, { defineTool })
   assert.equal(ctx.state.providers.length, 1)
@@ -66,7 +66,7 @@ test('dispose runs every registration disposer exactly once', () => {
     assert.equal(event, 'dispose')
     listener()
   }
-  assert.equal(ctx.state.disposers, 12)
+  assert.equal(ctx.state.disposers, 16)
 })
 
 test('the DSH adapter imports only declared peer dependencies', async () => {
@@ -138,6 +138,24 @@ test('without a working directory service the session header is the fallback', a
   const tool = ctx.state.tools.find((entry: any) => entry.name === 'taste_copy_lint')
   await tool.execute({ targets: ['a.html'] }, { agent: { session: { header: { cwd: '/header/dir' } } } })
   assert.equal(ctx.state.spawns[0].cwd, '/header/dir')
+})
+
+test('an aborted working directory lookup does not fall back or spawn', async () => {
+  const ctx = fakeCtx()
+  const controller = new AbortController()
+  ctx.get = (name: string) => (name === 'workingDirectory' ? {
+    ensure: async () => {
+      controller.abort()
+      throw new Error('cancelled')
+    },
+  } : undefined)
+  activate(ctx, {}, { defineTool })
+  const tool = ctx.state.tools.find((entry: any) => entry.name === 'taste_copy_lint')
+  await assert.rejects(
+    () => tool.execute({ targets: ['a.html'] }, { signal: controller.signal, agent: { session: { header: { cwd: '/header/dir' } } } }),
+    /cancelled/,
+  )
+  assert.equal(ctx.state.spawns.length, 0)
 })
 
 test('the runner redirects upstream state into the DSH plugin state directory', async () => {

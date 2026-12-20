@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Taste",
-    "description": "Bündelt taste-skill 2.6: Die Design-Skill und die unabhängige Skill Taste Copywriting werden mit Referenzen, Skripten, Werkzeugen und Assets ausgeliefert. Der Design-Workflow läuft über taste_status, taste_start, taste_style, taste_copy_lint, taste_consistency, taste_gate, taste_shoot, taste_look und taste_run; /taste-gate und /taste-lint führen Prüfungen ohne Modellaufruf aus. Lade /dsh-taste oder /taste-copywriting. Browser-Prüfungen brauchen Chrome, Edge oder Chromium. Skripte laufen im Arbeitsverzeichnis der Sitzung, halten schreibbaren Zustand unter .taste-skill/ dort und einige laden Schriften, Symbole und Fotos aus dem Netz."
+    "description": "Bündelt taste-skill 2.6: Die Design-Skill und die unabhängige Skill Taste Copywriting werden mit Referenzen, Skripten, Werkzeugen und Assets ausgeliefert. Der Design-Workflow läuft über taste_status, taste_start, taste_style, taste_copy_lint, taste_motion_lint, taste_consistency, taste_inspect, taste_rates, taste_lineup, taste_gate, taste_shoot, taste_look und taste_run; /taste-gate und /taste-lint führen Prüfungen ohne Modellaufruf aus. Das Paket enthält außerdem die Upstream-Beispiele aus v2.6 sowie Offline-Ansichten für Lineup und Bewegungsprüfung. Lade /dsh-taste oder /taste-copywriting. Browser-Prüfungen brauchen Chrome, Edge oder Chromium. Skripte laufen im Arbeitsverzeichnis der Sitzung, halten schreibbaren Zustand unter .taste-skill/ dort und einige laden Schriften, Symbole und Fotos aus dem Netz."
   }
 }

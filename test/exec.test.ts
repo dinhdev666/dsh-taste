@@ -46,6 +46,8 @@ test('exit codes map to states and never throw', async () => {
   const findings = await r.run({ script: 'scripts/exit1.mjs', cwd: dir })
   assert.equal(findings.exitCode, 1)
   assert.equal(findings.state, 'UNKNOWN')
+  assert.equal(findings.spillPath, null)
+  assert.equal(Object.values(findings).every((value) => value !== undefined), true)
   const usage = await r.run({ script: 'scripts/usage.mjs', cwd: dir })
   assert.equal(usage.state, 'USAGE')
   assert.equal(usage.ok, false)
@@ -93,15 +95,61 @@ test('stateOf covers the documented vocabulary', () => {
   assert.equal(stateOf('gate.mjs', 3, {}), 'SETUP')
   assert.equal(stateOf('copy-lint.mjs', 1, {}), 'FINDINGS')
   assert.equal(stateOf('consistency.mjs', 2, {}), 'USAGE')
-  assert.equal(stateOf('shoot.mjs', 1, {}), 'USAGE')
-  assert.equal(stateOf('perf.mjs', 1, {}), 'USAGE')
+  assert.equal(stateOf('shoot.mjs', 1, {}), 'ERROR')
+  assert.equal(stateOf('perf.mjs', 1, { stdout: 'SUMMARY desktop: 1 FAIL, 0 WARN  -> FAIL\n' }), 'FAIL')
+  assert.equal(stateOf('perf.mjs', 1, { stdout: '' }), 'ERROR')
   assert.equal(stateOf('start.mjs', 0, {}), 'OK')
-  assert.equal(stateOf('start.mjs', 1, {}), 'USAGE')
+  assert.equal(stateOf('start.mjs', 1, {}), 'ERROR')
+  assert.equal(stateOf('start.mjs', 2, {}), 'USAGE')
   assert.equal(stateOf('start.mjs', 7, {}), 'UNKNOWN')
   assert.equal(stateOf('style.mjs', 1, {}), 'ERROR')
   assert.equal(stateOf('look.mjs', 1, {}), 'FAIL')
-  assert.equal(stateOf('look.mjs', 2, {}), 'USAGE')
+  assert.equal(stateOf('look.mjs', 2, {}), 'ERROR')
   assert.equal(stateOf('gate.mjs', null, { timedOut: true }), 'TIMED_OUT')
+  assert.equal(stateOf('gate.mjs', 1, { stdout: 'GATE: OPEN 2 (rounds used up)\n' }), 'OPEN')
+  assert.equal(stateOf('gate.mjs', 0, { stdout: 'GATE: OFF (no build active)\n' }), 'OFF')
+  assert.equal(stateOf('gate.mjs', 0, { stdout: 'GATE: DONE (ship it now please)\n' }), 'DONE')
+  assert.equal(stateOf('gate.mjs', 1, { stdout: 'GATE: QUICK 1 (not a round)\n' }), 'QUICK')
+  assert.equal(stateOf('motion-lint.mjs', 1, {}), 'FINDINGS')
+  assert.equal(stateOf('ground.mjs', 1, { stdout: 'FAIL index.html: contrast\n' }), 'FAIL')
+  assert.equal(stateOf('ground.mjs', 1, { stdout: '' }), 'ERROR')
+  assert.equal(stateOf('moments.mjs', 1, { stdout: '  FAULT hero twice\n' }), 'FAIL')
+  assert.equal(stateOf('type.mjs', 1, { stdout: '3 to fix\n' }), 'FINDINGS')
+  assert.equal(stateOf('lineup.mjs', 1, {}), 'ERROR')
+})
+
+test('a completed child is followed by managed-range quiescence', async () => {
+  const dir = await skillsFixture()
+  let waited = false
+  const spySpawn = (spec: ScriptSpawnSpec) => {
+    const handle = seamSpawn(spec)
+    return {
+      ...handle,
+      waitForExit: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        waited = true
+        return true
+      },
+    }
+  }
+  const result = await createRunner(CFG, spySpawn, { skillDir: dir }).run({ script: 'scripts/ok.mjs', cwd: dir })
+  assert.equal(result.exitCode, 0)
+  assert.equal(waited, true)
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('the package scope reaches generated upstream extras only when requested', async () => {
+  const dir = await skillsFixture()
+  const result = await createRunner(CFG, seamSpawn, { skillDir: dir }).run({
+    script: 'tools/lineup.mjs',
+    args: ['--help'],
+    cwd: dir,
+    scope: 'package',
+  })
+  assert.equal(result.exitCode, 0, result.stderr)
+  assert.match(result.stdout, /Compare 2 to 26/)
+  assert.equal(result.state, 'OK')
+  await rm(dir, { recursive: true, force: true })
 })
 
 test('the runner exports DSH-safe upstream state paths to the child', async () => {

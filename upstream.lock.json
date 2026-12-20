@@ -26,5 +26,23 @@
       "files": 3531,
       "treeHash": "82248be316f67c5663d0082fc4e89947cc229b55b52e7f87789d7f5de27001a8"
     }
+  ],
+  "extras": [
+    {
+      "from": "tools",
+      "to": "tools",
+      "source": "taste-skill",
+      "files": 4,
+      "bytes": 50065,
+      "treeHash": "906fed8ac0ea8eef74dfdac079900d9b8796e625267edaa7adf7176a608aaca4"
+    },
+    {
+      "from": "examples/v2.6",
+      "to": "examples/v2.6",
+      "source": "taste-skill",
+      "files": 26,
+      "bytes": 3843793,
+      "treeHash": "41451ed83c9f080bc99112e17025c46238c5e89eaf6d0ec7d04e038fec781c0a"
+    }
   ]
 }

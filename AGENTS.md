@@ -28,7 +28,9 @@
 | `features/` | First-party features and skills. One directory per feature. |
 | `locale/`   | Plugin Manager display metadata, one file per language. |
 | `scripts/`  | Vendoring and commit-message tooling.                |
-| `skills/`   | Generated vendored upstream tree. Never hand-edited. |
+| `skills/`   | Generated vendored upstream skills and manifest. Never hand-edited. |
+| `tools/`    | Generated portable upstream extras (lineup comparator and replay viewer). Never hand-edited. |
+| `examples/v2.6/` | Generated upstream v2.6 examples. Never hand-edited. |
 | `test/`     | Offline TypeScript unit and smoke tests.             |
 | `icon.svg`  | Original plugin icon; export it as `./icon`. |
 | `AGENTS.md` | Instructions for AI agents working in this repo.   |
@@ -39,12 +41,12 @@
   `pnpm test`, `pnpm vendor:check`.
 - First-party source is TypeScript. Change `lib/`, `scripts/` and `test/` as
   `.ts`; do not add hand-written `.js` outside the generated `dist/` build and
-  the vendored `skills/` tree. Run `pnpm build` after changing `lib/`.
+  the vendored `skills/` and `tools/` trees. Run `pnpm build` after changing `lib/`.
 - Commit messages follow the specification in [CONTRIBUTING.md](CONTRIBUTING.md).
 - Keep `refers/` untracked; never commit its contents.
-- `skills/` is written by `scripts/vendor.ts` only. Never hand-edit it: a
-  divergence fails `pnpm vendor:check` and is overwritten by the
-  next re-vendor.
+- `skills/`, `tools/` and `examples/v2.6/` are written by `scripts/vendor.ts`
+  only. Never hand-edit them: a divergence fails `pnpm vendor:check` and is
+  overwritten by the next re-vendor.
 - New capability goes under `features/` and is wired from `lib/`; see
   [`features/README.md`](features/README.md) for the contract.
 - Prefer small, focused changes with a single purpose per commit.

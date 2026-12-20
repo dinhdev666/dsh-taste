@@ -15,7 +15,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { errorMessage } from './errors.js'
-import { failureResult, resolveScriptPath } from './exec.js'
+import { resolveScriptPath } from './exec.js'
 import type { Runner, RunResult } from './exec.js'
 import { ROOT, SKILLS_DIR } from './paths.js'
 import { readManifest, servedName, skillDirectory } from './provider.js'
@@ -29,7 +29,11 @@ export const TOOL_NAMES = [
   'taste_start',
   'taste_style',
   'taste_copy_lint',
+  'taste_motion_lint',
   'taste_consistency',
+  'taste_inspect',
+  'taste_rates',
+  'taste_lineup',
   'taste_gate',
   'taste_shoot',
   'taste_look',
@@ -140,6 +144,17 @@ const report = (name: string, value: RunResult): TextBlock[] => {
   return [{ type: 'text', text: lines.join('\n') }]
 }
 
+/**
+ * DSH records a returned value as a successful tool result. Only a thrown
+ * error becomes isError: true, so execution failures (spawn, timeout, usage,
+ * aborted, ERROR) throw the same report the model would have read. Findings
+ * and open gates keep ok: true and remain ordinary conclusions.
+ */
+const conclude = (name: string, value: RunResult): RunResult => {
+  if (!value.ok) throw new Error(report(name, value)[0]?.text ?? `DSH Taste ${name} — ${value.state}`)
+  return value
+}
+
 const parametersOf = (spec: ToolSpec): Record<string, Record<string, unknown>> => {
   const parameters: Record<string, Record<string, unknown>> = {}
   for (const [key, field] of Object.entries(spec.fields)) {
@@ -150,16 +165,23 @@ const parametersOf = (spec: ToolSpec): Record<string, Record<string, unknown>> =
 }
 
 const argsOf = (spec: ToolSpec, args: ToolArgs): string[] => {
+  const flagSpec: Record<string, FlagSpec> = {}
+  for (const [key, field] of Object.entries(spec.fields)) {
+    if (field.flag !== undefined) flagSpec[key] = { flag: field.flag, value: field.value, repeat: field.repeat }
+  }
+  const leadingKeys = new Set(spec.leadingFlags ?? [])
+  const leading = flagify(args, Object.fromEntries(
+    Object.entries(flagSpec).filter(([key]) => leadingKeys.has(key)),
+  ))
   const positional = (spec.positional ?? []).flatMap((key) => {
     const value = args[key]
     if (value === undefined || value === null) return []
     return Array.isArray(value) ? value.map(String) : [String(value)]
   })
-  const flagSpec: Record<string, FlagSpec> = {}
-  for (const [key, field] of Object.entries(spec.fields)) {
-    if (field.flag !== undefined) flagSpec[key] = { flag: field.flag, value: field.value, repeat: field.repeat }
-  }
-  return [...positional, ...flagify(args, flagSpec), ...((args.args ?? []).map(String))]
+  const rest = flagify(args, Object.fromEntries(
+    Object.entries(flagSpec).filter(([key]) => !leadingKeys.has(key)),
+  ))
+  return [...leading, ...positional, ...rest, ...((args.args ?? []).map(String))]
 }
 
 const validateSpec = (name: string, spec: ToolSpec): void => {
@@ -182,13 +204,14 @@ const scriptTool = (runner: Runner, deps: ToolDeps, name: string, spec: ToolSpec
   output: { schema: OUTPUT_SCHEMA, render: (_args, value: RunResult) => report(name, value) },
   isConcurrencySafe: () => false,
   timeoutMs: spec.timeoutMs,
-  execute: async (args: ToolArgs, exec: ToolExecContext) => runner.run({
+  execute: async (args: ToolArgs, exec: ToolExecContext) => conclude(name, await runner.run({
     script: spec.script,
     args: argsOf(spec, args ?? {}),
     cwd: await cwdOf(deps, exec),
     ...(exec?.signal ? { signal: exec.signal } : {}),
     timeoutMs: spec.timeoutMs,
-  }),
+    ...(spec.scope === undefined ? {} : { scope: spec.scope }),
+  })),
   })
 }
 
@@ -266,6 +289,13 @@ interface StatusOk {
   readonly nodeExists: boolean
   readonly chromePath: string | null
   readonly ffmpegPath: string | null
+  readonly replayPath: string
+  readonly extras: ReadonlyArray<{
+    readonly to: string
+    readonly files: number
+    readonly bytes: number
+    readonly path: string
+  }>
   readonly listScripts: boolean
   readonly scripts: readonly string[]
   readonly references: readonly string[]
@@ -277,17 +307,7 @@ interface StatusOk {
   }
 }
 
-interface StatusFail {
-  readonly ok: false
-  readonly detail: string
-}
-
-type StatusValue = StatusOk | StatusFail
-
-const statusRender = (value: StatusValue): TextBlock[] => {
-  if (value.ok !== true) {
-    return [{ type: 'text', text: `DSH Taste status — FAILED\n${value.detail}` }]
-  }
+const statusRender = (value: StatusOk): TextBlock[] => {
   const lines = [
     `DSH Taste ${value.pluginVersion}`,
     `upstream commit: ${value.commit}`,
@@ -299,6 +319,13 @@ const statusRender = (value: StatusValue): TextBlock[] => {
     `node: ${value.nodePath}${value.nodePathIsSelf ? ' (this process)' : ''}${value.nodeExists ? '' : ' — not found'}`,
     `chrome: ${value.chromePath ?? 'not found'} (scripts also honour CHROME_PATH)`,
     `ffmpeg: ${value.ffmpegPath ?? 'not found'}`,
+    ...(value.extras.length === 0
+      ? []
+      : [
+        'upstream extras:',
+        ...value.extras.map((extra) => `  ${extra.to} at ${extra.path} — ${extra.files} files (${extra.bytes} bytes)`),
+      ]),
+    `motion review viewer: ${value.replayPath}`,
   ]
   if (value.listScripts === true) lines.push(`script inventory: ${value.scripts.join(', ')}`)
   return [{ type: 'text', text: lines.join('\n') }]
@@ -308,55 +335,65 @@ const statusTool = (cfg: PluginConfig, deps: ToolDeps): ToolDefinition => deps.d
   name: 'taste_status',
   description: 'Report the plugin version, the pinned upstream commit, every vendored skill (DSH Taste and Taste Copywriting), and whether node, Chrome and ffmpeg are available. Run this first when something looks wrong.',
   parameters: {},
-  output: { schema: OUTPUT_SCHEMA, render: (_args, value: StatusValue) => statusRender(value) },
+  output: { schema: OUTPUT_SCHEMA, render: (_args, value: StatusOk) => statusRender(value) },
   isConcurrencySafe: () => false,
   timeoutMs: 15000,
-  execute: async (): Promise<StatusValue> => {
-    try {
-      const pkg = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')) as { version: string }
-      const manifest: Manifest = await readManifest()
-      const lock = JSON.parse(await readFile(join(ROOT, 'upstream.lock.json'), 'utf8')) as {
-        sources?: Array<{ commit?: string }>
+  execute: async (_args: unknown, exec?: ToolExecContext): Promise<StatusOk> => {
+    const throwIfAborted = (): void => {
+      if (exec?.signal?.aborted) {
+        throw exec.signal.reason ?? new Error('DSH Taste taste_status — ABORTED')
       }
-      const primary = manifest.skills.find((entry) => entry.primary === true) ?? manifest.skills[0]!
-      const skillDir = join(SKILLS_DIR, primary.dir)
-      const scripts = (primary.scripts ?? []).map((path) => basename(path))
-      const references = primary.references ?? []
-      return {
-        ok: true,
-        pluginVersion: pkg.version,
-        commit: lock.sources?.[0]?.commit ?? null,
-        skillName: cfg.skillName,
-        skillDir,
-        skills: [...manifest.skills].sort(
-          (a, b) => Number(b.primary === true) - Number(a.primary === true),
-        ).map((skill) => ({
-          name: servedName(cfg, skill),
-          upstreamName: skill.name,
-          dir: join(SKILLS_DIR, skill.dir),
-          primary: skill.primary === true,
-          files: skill.files,
-          bytes: skill.bytes,
-          references: (skill.references ?? []).length,
-          scripts: (skill.scripts ?? []).length,
-        })),
-        nodePath: cfg.nodePath,
-        nodePathIsSelf: cfg.nodePath === process.execPath,
-        nodeExists: await fileExists(cfg.nodePath),
-        chromePath: await detectChrome(cfg),
-        ffmpegPath: await detectOnPath('ffmpeg'),
-        listScripts: cfg.listScripts,
-        scripts,
-        references,
-        counts: {
-          files: primary.files,
-          bytes: primary.bytes,
-          references: references.length,
-          scripts: scripts.length,
-        },
-      }
-    } catch (error) {
-      return { ok: false, detail: errorMessage(error) }
+    }
+    throwIfAborted()
+    const pkg = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')) as { version: string }
+    const manifest: Manifest = await readManifest()
+    const lock = JSON.parse(await readFile(join(ROOT, 'upstream.lock.json'), 'utf8')) as {
+      sources?: Array<{ commit?: string }>
+    }
+    const primary = manifest.skills.find((entry) => entry.primary === true) ?? manifest.skills[0]!
+    const skillDir = join(SKILLS_DIR, primary.dir)
+    const scripts = (primary.scripts ?? []).map((path) => basename(path))
+    const references = primary.references ?? []
+    throwIfAborted()
+    return {
+      ok: true,
+      pluginVersion: pkg.version,
+      commit: lock.sources?.[0]?.commit ?? null,
+      skillName: cfg.skillName,
+      skillDir,
+      skills: [...manifest.skills].sort(
+        (a, b) => Number(b.primary === true) - Number(a.primary === true),
+      ).map((skill) => ({
+        name: servedName(cfg, skill),
+        upstreamName: skill.name,
+        dir: join(SKILLS_DIR, skill.dir),
+        primary: skill.primary === true,
+        files: skill.files,
+        bytes: skill.bytes,
+        references: (skill.references ?? []).length,
+        scripts: (skill.scripts ?? []).length,
+      })),
+      nodePath: cfg.nodePath,
+      nodePathIsSelf: cfg.nodePath === process.execPath,
+      nodeExists: await fileExists(cfg.nodePath),
+      chromePath: await detectChrome(cfg),
+      ffmpegPath: await detectOnPath('ffmpeg'),
+      replayPath: join(ROOT, 'tools', 'replay.html'),
+      extras: (manifest.extras ?? []).map((extra) => ({
+        to: extra.to,
+        files: extra.files,
+        bytes: extra.bytes,
+        path: join(ROOT, ...extra.to.split('/')),
+      })),
+      listScripts: cfg.listScripts,
+      scripts,
+      references,
+      counts: {
+        files: primary.files,
+        bytes: primary.bytes,
+        references: references.length,
+        scripts: scripts.length,
+      },
     }
   },
 })
@@ -375,16 +412,15 @@ const runTool = (cfg: PluginConfig, runner: Runner, deps: ToolDeps): ToolDefinit
     try {
       resolveScriptPath(deps.skillDir ?? await skillDirectory(SKILLS_DIR), args.script)
     } catch (error) {
-      const script = String(args.script)
-      return failureResult(script, [script], errorMessage(error))
+      throw new Error(errorMessage(error))
     }
-    return runner.run({
+    return conclude('taste_run', await runner.run({
       script: args.script,
       args: (args.args ?? []).map(String),
       cwd: await cwdOf(deps, exec),
       ...(exec?.signal ? { signal: exec.signal } : {}),
       timeoutMs: cfg.timeoutMs,
-    })
+    }))
   },
 })
 
@@ -397,7 +433,11 @@ export function buildTools(cfg: PluginConfig, runner: Runner, deps: ToolDeps): T
     scriptTool(runner, deps, 'taste_start', SPECS.taste_start!),
     scriptTool(runner, deps, 'taste_style', SPECS.taste_style!),
     scriptTool(runner, deps, 'taste_copy_lint', SPECS.taste_copy_lint!),
+    scriptTool(runner, deps, 'taste_motion_lint', SPECS.taste_motion_lint!),
     scriptTool(runner, deps, 'taste_consistency', SPECS.taste_consistency!),
+    scriptTool(runner, deps, 'taste_inspect', SPECS.taste_inspect!),
+    scriptTool(runner, deps, 'taste_rates', SPECS.taste_rates!),
+    scriptTool(runner, deps, 'taste_lineup', SPECS.taste_lineup!),
     scriptTool(runner, deps, 'taste_gate', SPECS.taste_gate!),
     scriptTool(runner, deps, 'taste_shoot', SPECS.taste_shoot!),
     scriptTool(runner, deps, 'taste_look', SPECS.taste_look!),

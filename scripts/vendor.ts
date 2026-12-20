@@ -51,6 +51,22 @@ interface VendorSource {
   readonly primary: string
   readonly homepage?: string
   readonly license?: string
+  readonly extras?: readonly VendorExtra[]
+}
+
+interface VendorExtra {
+  readonly from: string
+  readonly to: string
+  readonly files?: readonly string[]
+}
+
+interface BuiltExtra {
+  readonly from: string
+  readonly to: string
+  readonly source: string
+  readonly files: number
+  readonly bytes: number
+  readonly treeHash: string
 }
 
 interface VendorConfig {
@@ -98,6 +114,7 @@ interface DriftOptions {
   readonly manifestPath?: string
   readonly lockPath?: string
   readonly liveDirs?: readonly string[]
+  readonly repoRoot?: string
 }
 
 interface LockSource {
@@ -113,10 +130,18 @@ interface LockFile {
   readonly upstreamDirs?: readonly string[]
   readonly skipped?: readonly SkippedSkill[]
   readonly skills?: ReadonlyArray<{ readonly dir: string }>
+  readonly extras?: ReadonlyArray<{
+    readonly from?: string
+    readonly to: string
+    readonly source?: string
+    readonly files?: number
+    readonly treeHash?: string
+  }>
 }
 
 interface ManifestFile {
   readonly skills?: ReadonlyArray<{ readonly dir: string; readonly treeHash?: string }>
+  readonly extras?: ReadonlyArray<{ readonly to: string; readonly treeHash?: string }>
 }
 
 /**
@@ -233,6 +258,68 @@ export async function copyTree(from: string, to: string): Promise<void> {
   await rm(to, { recursive: true, force: true })
   await mkdir(resolve(to, '..'), { recursive: true })
   await cp(from, to, { recursive: true, force: true })
+}
+
+/**
+ * Split a repository-relative path from the vendor config. Paths use forward
+ * slashes on every platform and may not climb out of their repository.
+ */
+function relativeParts(value: string, field: string): string[] {
+  if (typeof value !== 'string' || value === '' || value.includes('\\')) {
+    throw new Error(`dsh-taste: ${field} must be a non-empty repository-relative path with forward slashes`)
+  }
+  const parts = value.split('/')
+  if (parts.some((part) => part === '' || part === '.' || part === '..')) {
+    throw new Error(`dsh-taste: ${field} contains an unsafe path segment: ${value}`)
+  }
+  return parts
+}
+
+/**
+ * Copy the portable upstream extras (tools and examples) that sit beside the
+ * skills. The destination is rewritten whole, like a skill directory, so a
+ * removed upstream file cannot survive in the package. Destinations under
+ * `skills/` are refused: that tree belongs to the manifest-driven skills only.
+ */
+async function vendorExtras(
+  clone: string,
+  sourceId: string,
+  extras: readonly VendorExtra[] = [],
+): Promise<BuiltExtra[]> {
+  const built: BuiltExtra[] = []
+  for (const extra of extras) {
+    const fromParts = relativeParts(extra.from, 'extras.from')
+    const toParts = relativeParts(extra.to, 'extras.to')
+    if (toParts[0] === 'skills' || toParts[0] === '.git' || toParts.includes('.vendor-tmp')) {
+      throw new Error(`dsh-taste: extras.to may not write into ${toParts[0]}/: ${extra.to}`)
+    }
+    const from = join(clone, ...fromParts)
+    const to = join(ROOT, ...toParts)
+    await rm(to, { recursive: true, force: true })
+    await mkdir(resolve(to, '..'), { recursive: true })
+    if (extra.files === undefined) {
+      await cp(from, to, { recursive: true, force: true })
+    } else {
+      await mkdir(to, { recursive: true })
+      for (const file of extra.files) {
+        const fileParts = relativeParts(file, 'extras.files')
+        const target = join(to, ...fileParts)
+        await mkdir(resolve(target, '..'), { recursive: true })
+        await cp(join(from, ...fileParts), target, { force: true })
+      }
+    }
+    await assertNoCrlf(to)
+    const files = await walkFiles(to)
+    built.push({
+      from: extra.from,
+      to: extra.to,
+      source: sourceId,
+      files: files.length,
+      bytes: files.reduce((total, file) => total + file.bytes, 0),
+      treeHash: treeHashOf(files),
+    })
+  }
+  return built
 }
 
 /**
@@ -400,6 +487,22 @@ export async function checkDrift(options: DriftOptions = {}): Promise<string[]> 
   for (const skill of lock?.skills ?? []) {
     if (!recorded.has(skill.dir)) drift.push(`${skill.dir}: recorded in upstream.lock.json but absent from the manifest`)
   }
+  const repoRoot = options.repoRoot ?? ROOT
+  for (const extra of lock?.extras ?? []) {
+    const target = join(repoRoot, ...relativeParts(extra.to, 'extras.to'))
+    if ((await stat(target).catch(() => null))?.isDirectory() !== true) {
+      drift.push(`${extra.to}: recorded in the manifest but missing on disk`)
+      continue
+    }
+    const files = await walkFiles(target)
+    const hash = treeHashOf(files)
+    if (hash !== extra.treeHash) {
+      drift.push(`${extra.to}: treeHash ${hash} does not match the manifest`)
+    }
+    if (extra.files !== undefined && extra.files !== files.length) {
+      drift.push(`${extra.to}: has ${files.length} files, the manifest records ${extra.files}`)
+    }
+  }
 
   const live = options.liveDirs
     ?? (await readdir(skillsDir, { withFileTypes: true }))
@@ -453,6 +556,7 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<nu
   const pkg = await readJson<{ version: string }>(join(ROOT, 'package.json'))
   const sources: Array<Record<string, unknown>> = []
   const skills: Array<BuiltSkill & { source: string }> = []
+  const extras: BuiltExtra[] = []
   const skipped: SkippedSkill[] = []
   const upstreamDirs: string[] = []
 
@@ -477,6 +581,7 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<nu
       const built = await buildEntries(sourceSkillsDir, source, config.skip ?? {}, found)
       for (const skill of built.skills) skills.push({ ...skill, source: source.id })
       skipped.push(...built.skipped)
+      extras.push(...await vendorExtras(clone, source.id, source.extras))
 
       const licenseFile = join(clone, 'LICENSE')
       if ((await stat(licenseFile).catch(() => null))?.isFile()) {
@@ -493,6 +598,7 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<nu
       sources: sources.map(({ id, repo, ref, commit, homepage, license }) => ({ id, repo, ref, commit, homepage, license })),
       skipped,
       skills,
+      extras,
     }, null, 2)}\n`)
 
     await rm(LOCK_PATH, { force: true })
@@ -502,6 +608,7 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<nu
       upstreamDirs: [...new Set(upstreamDirs)].sort(byCodePoint),
       skipped,
       skills: skills.map(({ dir, name, files, treeHash }) => ({ dir, name, files, treeHash })),
+      extras: extras.map(({ from, to, source, files, bytes, treeHash }) => ({ from, to, source, files, bytes, treeHash })),
     }, null, 2)}\n`)
     return 0
   } finally {

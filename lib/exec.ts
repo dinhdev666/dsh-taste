@@ -15,7 +15,7 @@
 
 import { basename, isAbsolute, join, resolve, sep } from 'node:path'
 import { errorMessage } from './errors.js'
-import { SKILLS_DIR } from './paths.js'
+import { ROOT, SKILLS_DIR } from './paths.js'
 import { skillDirectory } from './provider.js'
 import type { PluginConfig } from './config.js'
 
@@ -27,16 +27,52 @@ const SPILL_FACTOR = 8
 /** Exit code → state, for scripts whose vocabulary the design pins. */
 const EXIT_STATES: Readonly<Record<string, Readonly<Record<number, string>>>> = {
   'copy-lint.mjs': { 0: 'CLEAN', 1: 'FINDINGS', 2: 'USAGE' },
+  'motion-lint.mjs': { 0: 'OK', 1: 'FINDINGS', 2: 'USAGE' },
+  'svg-quality.mjs': { 0: 'OK', 1: 'FINDINGS', 2: 'USAGE' },
   'consistency.mjs': { 0: 'CLEAN', 1: 'FAIL', 2: 'USAGE', 130: 'INTERRUPTED' },
-  'shoot.mjs': { 0: 'OK', 1: 'USAGE', 2: 'TIMED_OUT' },
-  'perf.mjs': { 0: 'OK', 1: 'USAGE', 2: 'TIMED_OUT' },
-  'start.mjs': { 0: 'OK', 1: 'USAGE', 2: 'USAGE' },
+  // shoot exits 1 for usage or a failed capture and 2 for a timeout or a page
+  // outside --root; neither is a conclusion about the page.
+  'shoot.mjs': { 0: 'OK', 1: 'ERROR', 2: 'ERROR' },
+  'start.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
   // style.mjs exits 1 for invalid options or a failed run; that is not a
   // finding about a page, so it stays a tool error.
   'style.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
   // look.mjs exits 1 when a layout breaks or a task step fails, which is a
   // conclusion about the page, and 2 when the check could not complete.
-  'look.mjs': { 0: 'OK', 1: 'FAIL', 2: 'USAGE' },
+  'look.mjs': { 0: 'OK', 1: 'FAIL', 2: 'ERROR' },
+  // The close look, the lineup comparator and the authoring helpers use exit
+  // 1 for a failed run, not a finding about the page.
+  'inspect.mjs': { 0: 'OK', 1: 'ERROR' },
+  'lineup.mjs': { 0: 'OK', 1: 'ERROR' },
+  'rates.mjs': { 0: 'OK', 1: 'ERROR' },
+  'aperture.mjs': { 0: 'OK', 1: 'ERROR' },
+  'button.mjs': { 0: 'OK', 1: 'ERROR' },
+  'cast.mjs': { 0: 'OK', 1: 'ERROR' },
+  'gradient.mjs': { 0: 'OK', 1: 'ERROR' },
+  'ground.mjs': { 0: 'OK', 2: 'ERROR' },
+  'icons.mjs': { 0: 'OK', 1: 'ERROR' },
+  'ink.mjs': { 0: 'OK', 1: 'ERROR' },
+  'layout.mjs': { 0: 'OK', 1: 'ERROR' },
+  'mascot.mjs': { 0: 'OK', 1: 'ERROR' },
+  'moments.mjs': { 0: 'OK', 2: 'TIMED_OUT' },
+  'paint.mjs': { 0: 'OK', 1: 'ERROR' },
+  'photos.mjs': { 0: 'OK', 1: 'ERROR' },
+  'poster.mjs': { 0: 'OK', 1: 'ERROR' },
+  'sign.mjs': { 0: 'OK', 1: 'ERROR' },
+  'story.mjs': { 0: 'OK', 1: 'ERROR', 2: 'ERROR' },
+  'three-poster.mjs': { 0: 'OK', 1: 'ERROR', 2: 'TIMED_OUT' },
+  'effects.mjs': { 0: 'OK', 1: 'ERROR' },
+  'architecture.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+  'blocks-index.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+  'idea-check.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+  'library.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+  'move-deal.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+  'openings.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+  'picture-idea.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+  'scenes-index.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+  'section-index.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+  'story-motion.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
+  'studied-import.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
 }
 
 /**
@@ -47,10 +83,12 @@ const DEFAULT_EXIT_STATES: Readonly<Record<number, string>> = { 0: 'OK', 2: 'USA
 
 /** States that are a conclusion about the page, not a failure to run. */
 const CONCLUSION_STATES = new Set([
-  'CLEAN', 'FINDINGS', 'PASS', 'FAIL', 'OPEN', 'SETUP', 'OFF', 'DONE', 'OK', 'INTERRUPTED',
+  'CLEAN', 'FINDINGS', 'PASS', 'FAIL', 'OPEN', 'SETUP', 'OFF', 'DONE', 'QUICK', 'OK', 'INTERRUPTED',
 ])
 
-const GATE_LINE = /^GATE:\s*(PASS|FAIL|OPEN|SETUP|ERROR|OFF|DONE)\s*$/m
+// Upstream prints counts and explanations after the verdict word, for example
+// "GATE: OPEN 2 (rounds used up)" or "GATE: OFF (no build active)".
+const GATE_LINE = /^GATE:\s*(PASS|FAIL|OPEN|SETUP|ERROR|OFF|DONE|QUICK)\b/m
 
 /** Minimal reader shape returned by `ctx.subprocess` collected streams. */
 interface CollectedReader {
@@ -64,6 +102,8 @@ interface CollectedReader {
 /** Minimal subprocess handle shape the runner consumes. */
 export interface SubprocessHandleLike {
   readonly done: Promise<{ readonly exitCode: number | null; readonly signal: NodeJS.Signals | null }>
+  /** Real DSH handles observe the whole managed process range; optional for minimal test doubles. */
+  readonly waitForExit?: (signal?: AbortSignal) => Promise<boolean>
   readonly collected?: {
     readonly stdout?: CollectedReader
     readonly stderr?: CollectedReader
@@ -92,6 +132,12 @@ interface RunRequest {
   readonly signal?: AbortSignal
   readonly timeoutMs?: number
   readonly env?: NodeJS.ProcessEnv
+  /**
+   * `skill` resolves inside the primary vendored skill (the public default).
+   * `package` is reserved for trusted wrappers around generated upstream
+   * extras such as `tools/lineup.mjs`; the generic runner never sets it.
+   */
+  readonly scope?: 'skill' | 'package'
 }
 
 export interface RunResult {
@@ -106,7 +152,12 @@ export interface RunResult {
   readonly stdout: string
   readonly stderr: string
   readonly truncated: boolean
-  readonly spillPath: string | undefined
+  /**
+   * Absolute spill file path, or null when neither stream spilled. Null rather
+   * than undefined because DSH snapshots tool results as lossless JSON, where
+   * an own property set to undefined invalidates the whole result.
+   */
+  readonly spillPath: string | null
   readonly durationMs: number
 }
 
@@ -142,6 +193,25 @@ export function stateOf(scriptName: string, exitCode: number | null | undefined,
   if (exitCode === null || exitCode === undefined) return 'UNKNOWN'
   const name = basename(String(scriptName))
   if (name === 'gate.mjs') return stateForGate(exitCode, facts.stdout)
+  // These tools use exit 1 for both findings and failed runs. Their stdout
+  // distinguishes a reported finding from an operational failure on stderr.
+  const stdout = facts.stdout ?? ''
+  if (name === 'perf.mjs') {
+    if (exitCode === 0) return 'OK'
+    if (exitCode === 1 && /^SUMMARY .*-> FAIL\b/m.test(stdout)) return 'FAIL'
+    return 'ERROR'
+  }
+  if (name === 'ground.mjs' && exitCode === 1) {
+    return /^FAIL\b/m.test(stdout) ? 'FAIL' : 'ERROR'
+  }
+  if (name === 'moments.mjs' && exitCode === 1) {
+    return /\bFAULT\b/.test(stdout) ? 'FAIL' : 'ERROR'
+  }
+  if (name === 'type.mjs') {
+    if (exitCode === 0) return 'OK'
+    if (exitCode === 1 && /\bto fix\b/.test(stdout)) return 'FINDINGS'
+    return 'ERROR'
+  }
   const mapped = EXIT_STATES[name]?.[exitCode]
   if (mapped !== undefined) return mapped
   return DEFAULT_EXIT_STATES[exitCode] ?? 'UNKNOWN'
@@ -170,10 +240,10 @@ export function resolveScriptPath(skillsDir: string, relative: unknown): string 
   return target
 }
 
-const readCollected = (reader: CollectedReader | undefined): { text: string; lossy: boolean; spillPath: string | undefined } => {
-  if (reader === undefined) return { text: '', lossy: false, spillPath: undefined }
+const readCollected = (reader: CollectedReader | undefined): { text: string; lossy: boolean; spillPath: string | null } => {
+  if (reader === undefined) return { text: '', lossy: false, spillPath: null }
   const read = reader.readFrom(0)
-  return { text: read.text ?? '', lossy: read.lossy === true, spillPath: read.spillPath }
+  return { text: read.text ?? '', lossy: read.lossy === true, spillPath: read.spillPath ?? null }
 }
 
 /**
@@ -218,7 +288,8 @@ export function createRunner(cfg: PluginConfig, spawn: ScriptSpawner, options: R
       const started = Date.now()
       let scriptPath = request.script
       try {
-        scriptPath = resolveScriptPath(await baseDir(), request.script)
+        const base = request.scope === 'package' ? ROOT : await baseDir()
+        scriptPath = resolveScriptPath(base, request.script)
       } catch (error) {
         return failure(request, scriptPath, errorMessage(error), started)
       }
@@ -258,6 +329,13 @@ export function createRunner(cfg: PluginConfig, spawn: ScriptSpawner, options: R
       } catch (error) {
         return failure(request, scriptPath, errorMessage(error), started)
       }
+      if (typeof handle.waitForExit === 'function') {
+        try {
+          await handle.waitForExit()
+        } catch (error) {
+          return failure(request, scriptPath, errorMessage(error), started)
+        }
+      }
 
       const stdout = readCollected(handle.collected?.stdout)
       const stderr = readCollected(handle.collected?.stderr)
@@ -279,7 +357,7 @@ export function createRunner(cfg: PluginConfig, spawn: ScriptSpawner, options: R
         stdout: stdout.text,
         stderr: stderr.text,
         truncated: stdout.lossy || stderr.lossy,
-        spillPath: stdout.spillPath ?? stderr.spillPath,
+        spillPath: stdout.spillPath ?? stderr.spillPath ?? null,
         durationMs: Date.now() - started,
       }
     },
@@ -309,7 +387,7 @@ export function failureResult(
     stdout: '',
     stderr: message,
     truncated: false,
-    spillPath: undefined,
+    spillPath: null,
     durationMs,
   }
 }

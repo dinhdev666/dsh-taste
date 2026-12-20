@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -74,4 +74,32 @@ test('the manifest records the package version', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   const manifest = JSON.parse(await readFile(new URL('../skills/taste.manifest.json', import.meta.url), 'utf8'))
   assert.equal(manifest.pluginVersion, pkg.version)
+})
+
+test('portable upstream extras are vendored and locked', async () => {
+  const root = fileURLToPath(new URL('../', import.meta.url))
+  const manifest = JSON.parse(await readFile(join(root, 'skills/taste.manifest.json'), 'utf8'))
+  const lock = JSON.parse(await readFile(join(root, 'upstream.lock.json'), 'utf8'))
+  assert.deepEqual(manifest.extras.map((extra: { to: string }) => extra.to), ['tools', 'examples/v2.6'])
+  assert.deepEqual(lock.extras.map((extra: { to: string }) => extra.to), ['tools', 'examples/v2.6'])
+
+  const tools = await walkFiles(join(root, 'tools'))
+  assert.deepEqual(tools.map((file) => file.path), [
+    'lineup-screens.mjs',
+    'lineup.html',
+    'lineup.mjs',
+    'replay.html',
+  ])
+  for (const extra of lock.extras as Array<{ to: string; files: number; treeHash: string; source: string }>) {
+    const files = await walkFiles(join(root, extra.to))
+    assert.equal(files.length, extra.files)
+    assert.equal(treeHashOf(files), extra.treeHash)
+    assert.equal(extra.source, 'taste-skill')
+    const recorded = manifest.extras.find((entry: { to: string }) => entry.to === extra.to)
+    assert.equal(recorded.treeHash, extra.treeHash)
+  }
+  assert.equal(await stat(join(root, 'tools/pack.mjs')).catch(() => null), null)
+  for (const page of ['ink-club', 'orbit']) {
+    assert.equal((await stat(join(root, 'examples/v2.6', page, 'index.html'))).isFile(), true)
+  }
 })

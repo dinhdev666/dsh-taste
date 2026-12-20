@@ -31,7 +31,9 @@ export function activate(ctx, rawConfig, deps) {
             try {
                 return await service.ensure(exec.agent, exec.signal);
             }
-            catch {
+            catch (error) {
+                if (exec.signal?.aborted === true)
+                    throw error;
                 // Fall through to the header, which is the original project directory.
             }
         }

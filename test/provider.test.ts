@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { cp, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveConfig } from '../lib/config.js'
@@ -75,12 +75,18 @@ test('get() strips frontmatter, defines the skill directory, and lists files', a
   const skill = await provider.get(candidate, {})
   assert.ok(skill)
   assert.equal(skill.name, candidate.name)
-  assert.match(skill.content, /^> \*\*Skill directory\.\*\*/)
+  assert.match(skill.content, /^> \*\*DSH Taste adapter\.\*\*/)
   assert.equal(skill.content.includes('name: design-taste-frontend'), false)
   assert.equal(skill.content.includes('hooks:'), false)
   assert.equal(skill.content.includes('<skill>'), false)
   assert.equal(skill.content.includes(join(f.skillDir, 'scripts', 'gate.mjs').replaceAll('\\', '/')), true)
   assert.match(skill.content, /references\/copy\.md/)
+  assert.match(skill.content, /`gate\.mjs` → `taste_gate`/)
+  assert.match(skill.content, /`style\.mjs` → `taste_style`/)
+  assert.match(skill.content, /`taste_run` for every other script/)
+  assert.match(skill.content, /does not run the upstream Claude Code Stop hook/)
+  assert.match(skill.content, /raw files under[\s\S]*`references\/`, `subskills\/` and `assets\/`/)
+  assert.equal(skill.content.includes(`node "${f.skillDir.replaceAll('\\', '/')}/scripts/perf.mjs"`), true)
   await rm(f.dir, { recursive: true, force: true })
 })
 
@@ -102,12 +108,53 @@ test('a broken manifest never throws out of list()', async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
+test('the served preamble quotes a skill directory containing spaces', async () => {
+  const f = await fixture()
+  const root = join(f.dir, 'skills with spaces')
+  await mkdir(root, { recursive: true })
+  await cp(join(f.dir, 'taste.manifest.json'), join(root, 'taste.manifest.json'))
+  await cp(f.skillDir, join(root, 'taste-skill'), { recursive: true })
+  const provider = createSkillProvider(resolveConfig({}, {}), control(), root)
+  const candidate = (await provider.list({})).candidates[0]!
+  const skill = await provider.get(candidate, {})
+  assert.ok(skill)
+  const directory = join(root, 'taste-skill').replaceAll('\\', '/')
+  assert.equal(skill.content.includes(`node "${directory}/scripts/perf.mjs"`), true)
+  assert.equal(skill.content.includes(`\`${directory}\``), true)
+  await rm(f.dir, { recursive: true, force: true })
+})
+
 test('modelInvocable follows the live file', async () => {
   const f = await fixture()
   const provider = createSkillProvider(resolveConfig({}, {}), control(), f.dir)
   await writeFile(join(f.skillDir, 'SKILL.md'), RAW.replace('disable-model-invocation: false', 'disable-model-invocation: true'))
   const { candidates } = await provider.list({})
   assert.equal(candidates[0]!.invocation.modelInvocable, false)
+  await rm(f.dir, { recursive: true, force: true })
+})
+
+test('invocation flags read canonical YAML frontmatter only', async () => {
+  const f = await fixture()
+  const provider = createSkillProvider(resolveConfig({}, {}), control(), f.dir)
+  const bodyDecoy = `${RAW}\n\`\`\`yaml\ndisable-model-invocation: true\nuser-invocable: false\n\`\`\`\n`
+  await writeFile(join(f.skillDir, 'SKILL.md'), bodyDecoy)
+  let candidate = (await provider.list({})).candidates[0]!
+  assert.equal(candidate.invocation.modelInvocable, true)
+  assert.equal(candidate.invocation.userInvocable, true)
+
+  const canonical = '---\r\nname: design-taste-frontend\r\ndescription: x\r\ndisable-model-invocation: "YES"\r\nuser-invocable: \'off\'\r\n---\r\nBody\r\n'
+  await writeFile(join(f.skillDir, 'SKILL.md'), canonical)
+  candidate = (await provider.list({})).candidates[0]!
+  assert.equal(candidate.invocation.modelInvocable, false)
+  assert.equal(candidate.invocation.userInvocable, false)
+  const served = await provider.get(candidate, {})
+  assert.equal(served?.invocation.modelInvocable, false)
+  assert.equal(served?.invocation.userInvocable, false)
+
+  await writeFile(join(f.skillDir, 'SKILL.md'), RAW.replace('disable-model-invocation: false', 'disable-model-invocation: 0\nuser-invocable: "1"'))
+  candidate = (await provider.list({})).candidates[0]!
+  assert.equal(candidate.invocation.modelInvocable, true)
+  assert.equal(candidate.invocation.userInvocable, true)
   await rm(f.dir, { recursive: true, force: true })
 })
 
@@ -159,11 +206,18 @@ test('the real vendored tree serves both available skills and resolves tokens', 
 
   const design = await provider.get(candidates[0]!, {})
   assert.ok(design)
-  assert.match(design.content, /^> \*\*Skill directory\.\*\*/)
+  assert.match(design.content, /^> \*\*DSH Taste adapter\.\*\*/)
   assert.equal(design.content.includes('<skill>'), false)
   assert.match(design.content, /## Files in this skill/)
   assert.match(design.content, /Subskills:/)
   assert.match(design.content, /tools\/draw\.mjs/)
+  for (const name of [
+    'taste_style', 'taste_start', 'taste_look', 'taste_copy_lint', 'taste_motion_lint',
+    'taste_consistency', 'taste_inspect', 'taste_gate', 'taste_shoot', 'taste_rates',
+    'taste_lineup', 'taste_run',
+  ]) {
+    assert.match(design.content, new RegExp(`\`${name}\``))
+  }
 
   const copy = await provider.get(candidates[1]!, {})
   assert.ok(copy)
@@ -176,5 +230,7 @@ test('frontmatter helpers', () => {
   assert.equal(frontmatterModelInvocable(RAW), true)
   assert.equal(frontmatterModelInvocable('---\nname: x\n---\nbody'), undefined)
   assert.equal(frontmatterModelInvocable('---\ndisable-model-invocation: YES\n---\n'), false)
+  assert.equal(frontmatterModelInvocable('---\nname: x\n---\n---\ndisable-model-invocation: true\n---\n'), undefined)
+  assert.equal(frontmatterModelInvocable('---\ndisable-model-invocation: "true"\n---\n'), false)
   assert.equal(stripFrontmatter('---\na: b\n---\nBODY', 12), 'BODY')
 })

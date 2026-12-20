@@ -13,7 +13,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { errorMessage } from './errors.js';
-import { failureResult, resolveScriptPath } from './exec.js';
+import { resolveScriptPath } from './exec.js';
 import { ROOT, SKILLS_DIR } from './paths.js';
 import { readManifest, servedName, skillDirectory } from './provider.js';
 import { SPECS } from './tool-specs.js';
@@ -22,7 +22,11 @@ export const TOOL_NAMES = [
     'taste_start',
     'taste_style',
     'taste_copy_lint',
+    'taste_motion_lint',
     'taste_consistency',
+    'taste_inspect',
+    'taste_rates',
+    'taste_lineup',
     'taste_gate',
     'taste_shoot',
     'taste_look',
@@ -97,6 +101,17 @@ const report = (name, value) => {
     lines.push('', commandLine(value), exitLine(value));
     return [{ type: 'text', text: lines.join('\n') }];
 };
+/**
+ * DSH records a returned value as a successful tool result. Only a thrown
+ * error becomes isError: true, so execution failures (spawn, timeout, usage,
+ * aborted, ERROR) throw the same report the model would have read. Findings
+ * and open gates keep ok: true and remain ordinary conclusions.
+ */
+const conclude = (name, value) => {
+    if (!value.ok)
+        throw new Error(report(name, value)[0]?.text ?? `DSH Taste ${name} — ${value.state}`);
+    return value;
+};
 const parametersOf = (spec) => {
     const parameters = {};
     for (const [key, field] of Object.entries(spec.fields)) {
@@ -106,18 +121,21 @@ const parametersOf = (spec) => {
     return parameters;
 };
 const argsOf = (spec, args) => {
+    const flagSpec = {};
+    for (const [key, field] of Object.entries(spec.fields)) {
+        if (field.flag !== undefined)
+            flagSpec[key] = { flag: field.flag, value: field.value, repeat: field.repeat };
+    }
+    const leadingKeys = new Set(spec.leadingFlags ?? []);
+    const leading = flagify(args, Object.fromEntries(Object.entries(flagSpec).filter(([key]) => leadingKeys.has(key))));
     const positional = (spec.positional ?? []).flatMap((key) => {
         const value = args[key];
         if (value === undefined || value === null)
             return [];
         return Array.isArray(value) ? value.map(String) : [String(value)];
     });
-    const flagSpec = {};
-    for (const [key, field] of Object.entries(spec.fields)) {
-        if (field.flag !== undefined)
-            flagSpec[key] = { flag: field.flag, value: field.value, repeat: field.repeat };
-    }
-    return [...positional, ...flagify(args, flagSpec), ...((args.args ?? []).map(String))];
+    const rest = flagify(args, Object.fromEntries(Object.entries(flagSpec).filter(([key]) => !leadingKeys.has(key))));
+    return [...leading, ...positional, ...rest, ...((args.args ?? []).map(String))];
 };
 const validateSpec = (name, spec) => {
     const positional = new Set(spec.positional ?? []);
@@ -140,13 +158,14 @@ const scriptTool = (runner, deps, name, spec) => {
         output: { schema: OUTPUT_SCHEMA, render: (_args, value) => report(name, value) },
         isConcurrencySafe: () => false,
         timeoutMs: spec.timeoutMs,
-        execute: async (args, exec) => runner.run({
+        execute: async (args, exec) => conclude(name, await runner.run({
             script: spec.script,
             args: argsOf(spec, args ?? {}),
             cwd: await cwdOf(deps, exec),
             ...(exec?.signal ? { signal: exec.signal } : {}),
             timeoutMs: spec.timeoutMs,
-        }),
+            ...(spec.scope === undefined ? {} : { scope: spec.scope }),
+        })),
     });
 };
 const fileExists = async (path) => {
@@ -203,9 +222,6 @@ const detectOnPath = async (name) => {
     return null;
 };
 const statusRender = (value) => {
-    if (value.ok !== true) {
-        return [{ type: 'text', text: `DSH Taste status — FAILED\n${value.detail}` }];
-    }
     const lines = [
         `DSH Taste ${value.pluginVersion}`,
         `upstream commit: ${value.commit}`,
@@ -217,6 +233,13 @@ const statusRender = (value) => {
         `node: ${value.nodePath}${value.nodePathIsSelf ? ' (this process)' : ''}${value.nodeExists ? '' : ' — not found'}`,
         `chrome: ${value.chromePath ?? 'not found'} (scripts also honour CHROME_PATH)`,
         `ffmpeg: ${value.ffmpegPath ?? 'not found'}`,
+        ...(value.extras.length === 0
+            ? []
+            : [
+                'upstream extras:',
+                ...value.extras.map((extra) => `  ${extra.to} at ${extra.path} — ${extra.files} files (${extra.bytes} bytes)`),
+            ]),
+        `motion review viewer: ${value.replayPath}`,
     ];
     if (value.listScripts === true)
         lines.push(`script inventory: ${value.scripts.join(', ')}`);
@@ -229,50 +252,59 @@ const statusTool = (cfg, deps) => deps.defineTool({
     output: { schema: OUTPUT_SCHEMA, render: (_args, value) => statusRender(value) },
     isConcurrencySafe: () => false,
     timeoutMs: 15000,
-    execute: async () => {
-        try {
-            const pkg = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'));
-            const manifest = await readManifest();
-            const lock = JSON.parse(await readFile(join(ROOT, 'upstream.lock.json'), 'utf8'));
-            const primary = manifest.skills.find((entry) => entry.primary === true) ?? manifest.skills[0];
-            const skillDir = join(SKILLS_DIR, primary.dir);
-            const scripts = (primary.scripts ?? []).map((path) => basename(path));
-            const references = primary.references ?? [];
-            return {
-                ok: true,
-                pluginVersion: pkg.version,
-                commit: lock.sources?.[0]?.commit ?? null,
-                skillName: cfg.skillName,
-                skillDir,
-                skills: [...manifest.skills].sort((a, b) => Number(b.primary === true) - Number(a.primary === true)).map((skill) => ({
-                    name: servedName(cfg, skill),
-                    upstreamName: skill.name,
-                    dir: join(SKILLS_DIR, skill.dir),
-                    primary: skill.primary === true,
-                    files: skill.files,
-                    bytes: skill.bytes,
-                    references: (skill.references ?? []).length,
-                    scripts: (skill.scripts ?? []).length,
-                })),
-                nodePath: cfg.nodePath,
-                nodePathIsSelf: cfg.nodePath === process.execPath,
-                nodeExists: await fileExists(cfg.nodePath),
-                chromePath: await detectChrome(cfg),
-                ffmpegPath: await detectOnPath('ffmpeg'),
-                listScripts: cfg.listScripts,
-                scripts,
-                references,
-                counts: {
-                    files: primary.files,
-                    bytes: primary.bytes,
-                    references: references.length,
-                    scripts: scripts.length,
-                },
-            };
-        }
-        catch (error) {
-            return { ok: false, detail: errorMessage(error) };
-        }
+    execute: async (_args, exec) => {
+        const throwIfAborted = () => {
+            if (exec?.signal?.aborted) {
+                throw exec.signal.reason ?? new Error('DSH Taste taste_status — ABORTED');
+            }
+        };
+        throwIfAborted();
+        const pkg = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'));
+        const manifest = await readManifest();
+        const lock = JSON.parse(await readFile(join(ROOT, 'upstream.lock.json'), 'utf8'));
+        const primary = manifest.skills.find((entry) => entry.primary === true) ?? manifest.skills[0];
+        const skillDir = join(SKILLS_DIR, primary.dir);
+        const scripts = (primary.scripts ?? []).map((path) => basename(path));
+        const references = primary.references ?? [];
+        throwIfAborted();
+        return {
+            ok: true,
+            pluginVersion: pkg.version,
+            commit: lock.sources?.[0]?.commit ?? null,
+            skillName: cfg.skillName,
+            skillDir,
+            skills: [...manifest.skills].sort((a, b) => Number(b.primary === true) - Number(a.primary === true)).map((skill) => ({
+                name: servedName(cfg, skill),
+                upstreamName: skill.name,
+                dir: join(SKILLS_DIR, skill.dir),
+                primary: skill.primary === true,
+                files: skill.files,
+                bytes: skill.bytes,
+                references: (skill.references ?? []).length,
+                scripts: (skill.scripts ?? []).length,
+            })),
+            nodePath: cfg.nodePath,
+            nodePathIsSelf: cfg.nodePath === process.execPath,
+            nodeExists: await fileExists(cfg.nodePath),
+            chromePath: await detectChrome(cfg),
+            ffmpegPath: await detectOnPath('ffmpeg'),
+            replayPath: join(ROOT, 'tools', 'replay.html'),
+            extras: (manifest.extras ?? []).map((extra) => ({
+                to: extra.to,
+                files: extra.files,
+                bytes: extra.bytes,
+                path: join(ROOT, ...extra.to.split('/')),
+            })),
+            listScripts: cfg.listScripts,
+            scripts,
+            references,
+            counts: {
+                files: primary.files,
+                bytes: primary.bytes,
+                references: references.length,
+                scripts: scripts.length,
+            },
+        };
     },
 });
 const runTool = (cfg, runner, deps) => deps.defineTool({
@@ -290,16 +322,15 @@ const runTool = (cfg, runner, deps) => deps.defineTool({
             resolveScriptPath(deps.skillDir ?? await skillDirectory(SKILLS_DIR), args.script);
         }
         catch (error) {
-            const script = String(args.script);
-            return failureResult(script, [script], errorMessage(error));
+            throw new Error(errorMessage(error));
         }
-        return runner.run({
+        return conclude('taste_run', await runner.run({
             script: args.script,
             args: (args.args ?? []).map(String),
             cwd: await cwdOf(deps, exec),
             ...(exec?.signal ? { signal: exec.signal } : {}),
             timeoutMs: cfg.timeoutMs,
-        });
+        }));
     },
 });
 /**
@@ -311,7 +342,11 @@ export function buildTools(cfg, runner, deps) {
         scriptTool(runner, deps, 'taste_start', SPECS.taste_start),
         scriptTool(runner, deps, 'taste_style', SPECS.taste_style),
         scriptTool(runner, deps, 'taste_copy_lint', SPECS.taste_copy_lint),
+        scriptTool(runner, deps, 'taste_motion_lint', SPECS.taste_motion_lint),
         scriptTool(runner, deps, 'taste_consistency', SPECS.taste_consistency),
+        scriptTool(runner, deps, 'taste_inspect', SPECS.taste_inspect),
+        scriptTool(runner, deps, 'taste_rates', SPECS.taste_rates),
+        scriptTool(runner, deps, 'taste_lineup', SPECS.taste_lineup),
         scriptTool(runner, deps, 'taste_gate', SPECS.taste_gate),
         scriptTool(runner, deps, 'taste_shoot', SPECS.taste_shoot),
         scriptTool(runner, deps, 'taste_look', SPECS.taste_look),
