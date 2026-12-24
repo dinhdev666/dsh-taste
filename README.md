@@ -242,6 +242,8 @@ Override the bundle row in the profile's `cordis.patch.yml`:
 
 ## Requirements
 
+- **DSH 0.4**: `engines.dsh` is `^0.4.0-alpha.1`; the plugin and its tests are
+  built against the DSH 0.4.0-alpha.1 package set.
 - **Node 22+** (the harness supplies its own; `nodePath` overrides).
 - **pnpm** only for development and re-vendoring; the installed plugin does not
   use a package manager at run time.
