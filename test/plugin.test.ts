@@ -111,6 +111,15 @@ test('the compiled entry imports the real DSH packages', async () => {
   assert.equal(typeof entry.apply, 'function')
 })
 
+test('the package declares the DSH 0.4 runtime it is built against', async () => {
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(pkg.engines.dsh, '^0.4.0-alpha.1')
+  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '^4.2.2-alpha.3')
+  for (const name of ['dsh-commands', 'dsh-skill', 'dsh-subprocess', 'dsh-tools']) {
+    assert.equal(pkg.peerDependencies[`@deepseek-ai/${name}`], '^0.4.0-alpha.1', name)
+  }
+})
+
 test('every tool schema compiles through the real harness defineTool', () => {
   const ctx = fakeCtx()
   activate(ctx, {}, { defineTool: harnessDefineTool as any })
