@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "pluginVersion": "2.6.1",
-  "generatedAt": "2026-12-24T13:27:55.132Z",
+  "pluginVersion": "2.6.2",
+  "generatedAt": "2026-12-26T12:28:43.832Z",
   "sources": [
     {
       "id": "taste-skill",
       "repo": "Leonxlnx/taste-skill",
       "ref": "main",
-      "commit": "bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb",
+      "commit": "033b4aa63209158a6a8dd90c8a20bc2e782efbca",
       "homepage": "https://github.com/Leonxlnx/taste-skill",
       "license": "MIT"
     }
