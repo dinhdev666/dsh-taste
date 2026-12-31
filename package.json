@@ -1,6 +1,6 @@
 {
   "name": "dsh-taste",
-  "version": "2.6.1",
+  "version": "2.6.2",
   "description": "DSH Taste is a DeepSeek Harness plugin for taste-skill 2.6: the design and copywriting skills ship inside the package with their scripts, references and assets, and native tools expose the design, browser review and copy checks.",
   "keywords": [
     "deepseek-harness",
