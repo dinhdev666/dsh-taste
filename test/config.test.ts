@@ -50,6 +50,9 @@ test('nodePath precedence: config, DSH_TASTE_NODE, DSH_NODE_EXECUTABLE, execPath
   assert.equal(resolveConfig({}, env).nodePath, '/a')
   assert.equal(resolveConfig({}, { DSH_NODE_EXECUTABLE: '/b' }).nodePath, '/b')
   assert.equal(resolveConfig({}, {}).nodePath, process.execPath)
+  assert.equal(resolveConfig({ nodePath: 'node' }, {}).nodePath, 'node')
+  assert.equal(resolveConfig({}, { DSH_TASTE_NODE: 'node22' }).nodePath, 'node22')
+  assert.equal(resolveConfig({}, { DSH_NODE_EXECUTABLE: 'node' }).nodePath, 'node')
 })
 
 test('pythonPath precedence: config, DSH_TASTE_PYTHON, DSH_PYTHON_EXECUTABLE, platform default', () => {

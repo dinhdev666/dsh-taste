@@ -36,12 +36,12 @@ function fakeCtx(): any {
   }
 }
 
-test('activate registers one provider, seventeen tools and two commands', () => {
+test('activate registers one provider, seventeen tools and three commands', () => {
   const ctx = fakeCtx()
   activate(ctx, {}, { defineTool })
   assert.equal(ctx.state.providers.length, 1)
   assert.deepEqual(ctx.state.tools.map((tool: any) => tool.name), TOOL_NAMES)
-  assert.deepEqual(ctx.state.commands.map((command: any) => command.name), ['taste-gate', 'taste-lint'])
+  assert.deepEqual(ctx.state.commands.map((command: any) => command.name), ['taste-gate', 'taste-lint', 'taste-status'])
 })
 
 test('the provider lists every upstream skill', async () => {
@@ -69,7 +69,7 @@ test('dispose runs every registration disposer exactly once', () => {
     assert.equal(event, 'dispose')
     listener()
   }
-  assert.equal(ctx.state.disposers, 20)
+  assert.equal(ctx.state.disposers, 21)
 })
 
 test('the DSH adapter imports only declared peer dependencies', async () => {

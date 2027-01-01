@@ -43,6 +43,20 @@ const isSafeResourcePath = (value) => {
 };
 const isManifestPathList = (value) => value === undefined || (Array.isArray(value) && value.every(isSafeResourcePath));
 const isOptionalCounter = (value) => value === undefined || (typeof value === 'number' && Number.isFinite(value) && value >= 0);
+const isSafeExtraPath = (value) => typeof value === 'string'
+    && value.split('/').every(isSafeSegment)
+    && (value === 'tools' || value.startsWith('tools/')
+        || value === 'examples' || value.startsWith('examples/'));
+const isManifestExtra = (value) => {
+    if (typeof value !== 'object' || value === null)
+        return false;
+    const entry = value;
+    return isSafeExtraPath(entry.to)
+        && (entry.from === undefined || typeof entry.from === 'string')
+        && (entry.source === undefined || typeof entry.source === 'string')
+        && isOptionalCounter(entry.files) && isOptionalCounter(entry.bytes)
+        && (entry.treeHash === undefined || typeof entry.treeHash === 'string');
+};
 const isManifestSkill = (value) => {
     if (typeof value !== 'object' || value === null)
         return false;
@@ -82,6 +96,14 @@ const parseManifest = (raw) => {
     const skills = manifest.skills.filter(isManifestSkill);
     if (skills.length !== manifest.skills.length) {
         throw new Error('dsh-taste: skills/taste.manifest.json has a malformed skill entry');
+    }
+    if (manifest.extras !== undefined) {
+        if (!Array.isArray(manifest.extras)) {
+            throw new Error('dsh-taste: skills/taste.manifest.json extras is not an array');
+        }
+        if (!manifest.extras.every(isManifestExtra)) {
+            throw new Error('dsh-taste: skills/taste.manifest.json has a malformed extra entry');
+        }
     }
     return { ...manifest, skills };
 };
@@ -125,7 +147,7 @@ const primaryOf = (manifest) => manifest.skills.find(isTastePrimary)
  */
 export async function skillDirectory(skillsDir = SKILLS_DIR) {
     try {
-        return join(skillsDir, primaryOf(await readManifest(skillsDir)).dir);
+        return join(skillsDir, primaryOf(await loadManifest(skillsDir)).dir);
     }
     catch {
         return join(skillsDir, 'taste-skill');
@@ -138,7 +160,7 @@ export async function skillDirectory(skillsDir = SKILLS_DIR) {
 export async function skillDirectoryByName(name, skillsDir = SKILLS_DIR) {
     if (!isSafeSegment(name))
         throw new Error(`dsh-taste: invalid skill directory: ${String(name)}`);
-    const manifest = await readManifest(skillsDir);
+    const manifest = await loadManifest(skillsDir);
     const skill = manifest.skills.find((entry) => entry.dir === name);
     if (skill === undefined)
         throw new Error(`dsh-taste: unknown skill directory: ${name}`);
@@ -339,18 +361,17 @@ export function createSkillProvider(cfg, control, skillsDir = SKILLS_DIR) {
                 return { candidates: [], complete: false };
             const groupOf = (skill) => isTastePrimary(skill) ? 0 : skill.dir === 'taste-copywriting' ? 1 : 2;
             const ordered = [...manifest.skills].sort((a, b) => groupOf(a) - groupOf(b) || (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0));
-            const candidates = [];
+            const invocations = await Promise.all(ordered.map((skill) => readInvocation(join(skillsDir, skill.dir), skill)));
             let secondary = 0;
-            for (const skill of ordered) {
+            const candidates = ordered.map((skill, index) => {
                 const skillDir = join(skillsDir, skill.dir);
-                const invocation = await readInvocation(skillDir, skill);
                 const rank = isTastePrimary(skill) ? cfg.rank : cfg.rank + (secondary += 1);
-                candidates.push({
-                    ...summaryOf(skill, skillDir, cfg, invocation),
+                return {
+                    ...summaryOf(skill, skillDir, cfg, invocations[index]),
                     rank,
                     locator: { dir: skill.dir, treeHash: skill.treeHash },
-                });
-            }
+                };
+            });
             return { complete: true, candidates };
         },
         async get(candidate, options = {}) {

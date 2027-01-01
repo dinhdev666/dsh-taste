@@ -101,11 +101,11 @@ export function resolveConfig(raw, env = process.env) {
             fail('listScripts must be a boolean');
         listScripts = input.listScripts;
     }
-    const configuredNode = optionalPath(input.nodePath, 'nodePath');
+    const configuredNode = optionalProgram(input.nodePath, 'nodePath');
     const configuredPython = optionalProgram(input.pythonPath, 'pythonPath');
     const configuredChrome = optionalPath(input.chromePath, 'chromePath');
-    const envNode = optionalPath(env?.DSH_TASTE_NODE, 'DSH_TASTE_NODE');
-    const hostNode = optionalPath(env?.DSH_NODE_EXECUTABLE, 'DSH_NODE_EXECUTABLE');
+    const envNode = optionalProgram(env?.DSH_TASTE_NODE, 'DSH_TASTE_NODE');
+    const hostNode = optionalProgram(env?.DSH_NODE_EXECUTABLE, 'DSH_NODE_EXECUTABLE');
     const envPython = optionalProgram(env?.DSH_TASTE_PYTHON, 'DSH_TASTE_PYTHON');
     const hostPython = optionalProgram(env?.DSH_PYTHON_EXECUTABLE, 'DSH_PYTHON_EXECUTABLE');
     const configuredState = optionalPath(input.stateDir, 'stateDir');

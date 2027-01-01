@@ -502,7 +502,7 @@ const statusTool = (cfg: PluginConfig, deps: ToolDeps): ToolDefinition => deps.d
       })),
       nodePath: cfg.nodePath,
       nodePathIsSelf: cfg.nodePath === process.execPath,
-      nodeExists: await fileExists(cfg.nodePath),
+      nodeExists: await programExists(cfg.nodePath),
       pythonPath: cfg.pythonPath,
       pythonExists: await programExists(cfg.pythonPath),
       sources: sourceCommits,

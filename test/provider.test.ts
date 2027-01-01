@@ -308,3 +308,28 @@ test('unsafe manifest paths make the manifest unusable', async () => {
   }
   await rm(f.dir, { recursive: true, force: true })
 })
+
+test('malformed manifest extras make the manifest unusable', async () => {
+  const f = await fixture()
+  const manifestPath = join(f.dir, 'taste.manifest.json')
+  const bad: Array<Record<string, unknown>> = [
+    { extras: 'tools' },
+    { extras: [{}] },
+    { extras: [{ to: '../outside' }] },
+    { extras: [{ to: 'lib' }] },
+    { extras: [{ to: 'tools', files: -1 }] },
+    { extras: [{ to: 'tools', treeHash: 1 }] },
+  ]
+  for (const patch of bad) {
+    await writeFile(manifestPath, JSON.stringify({ ...f.manifest, ...patch }))
+    const provider = createSkillProvider(resolveConfig({}, {}), control(), f.dir)
+    assert.deepEqual(await provider.list({}), { candidates: [], complete: false }, JSON.stringify(patch))
+  }
+  await writeFile(manifestPath, JSON.stringify({
+    ...f.manifest,
+    extras: [{ from: 'tools', to: 'tools', source: 'taste-skill', files: 1, bytes: 2, treeHash: 'a'.repeat(64) }],
+  }))
+  const provider = createSkillProvider(resolveConfig({}, {}), control(), f.dir)
+  assert.equal((await provider.list({})).complete, true)
+  await rm(f.dir, { recursive: true, force: true })
+})
