@@ -36,7 +36,7 @@ function fakeCtx(): any {
   }
 }
 
-test('activate registers one provider, fourteen tools and two commands', () => {
+test('activate registers one provider, seventeen tools and two commands', () => {
   const ctx = fakeCtx()
   activate(ctx, {}, { defineTool })
   assert.equal(ctx.state.providers.length, 1)
@@ -44,11 +44,14 @@ test('activate registers one provider, fourteen tools and two commands', () => {
   assert.deepEqual(ctx.state.commands.map((command: any) => command.name), ['taste-gate', 'taste-lint'])
 })
 
-test('the provider lists both upstream skills', async () => {
+test('the provider lists every upstream skill', async () => {
   const ctx = fakeCtx()
   activate(ctx, {}, { defineTool })
   const listed = await ctx.state.providers[0].list({})
-  assert.deepEqual(listed.candidates.map((entry: any) => entry.name), ['dsh-taste', 'taste-copywriting'])
+  assert.deepEqual(listed.candidates.map((entry: any) => entry.name), [
+    'dsh-taste', 'taste-copywriting', 'banner-design', 'brand', 'design', 'design-system',
+    'slides', 'ui-styling', 'ui-ux-pro-max', 'unslop',
+  ])
 })
 
 test('a bad config throws before anything is registered', () => {
@@ -66,7 +69,7 @@ test('dispose runs every registration disposer exactly once', () => {
     assert.equal(event, 'dispose')
     listener()
   }
-  assert.equal(ctx.state.disposers, 17)
+  assert.equal(ctx.state.disposers, 20)
 })
 
 test('the DSH adapter imports only declared peer dependencies', async () => {

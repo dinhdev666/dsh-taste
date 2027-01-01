@@ -17,7 +17,7 @@ import { basename, join } from 'node:path';
 import { errorMessage } from './errors.js';
 import { resolveScriptPath } from './exec.js';
 import { ROOT, SKILLS_DIR } from './paths.js';
-import { readManifest, servedName, skillDirectory } from './provider.js';
+import { readManifest, servedName, skillDirectory, skillDirectoryByName } from './provider.js';
 import { SPECS } from './tool-specs.js';
 export const TOOL_NAMES = [
     'taste_status',
@@ -33,6 +33,9 @@ export const TOOL_NAMES = [
     'taste_shoot',
     'taste_look',
     'taste_perf',
+    'taste_uiux_search',
+    'taste_unslop_snapshot',
+    'taste_unslop_story',
     'taste_run',
 ];
 const OUTPUT_SCHEMA = { type: 'object', additionalProperties: true };
@@ -75,7 +78,8 @@ const cwdOf = async (deps, exec) => {
 };
 const commandLine = (value) => {
     const args = value.argv ?? [];
-    return `node ${args.map((arg) => (arg.includes(' ') ? `"${arg}"` : arg)).join(' ')}`;
+    const runtime = typeof value.script === 'string' && value.script.endsWith('.py') ? 'python' : 'node';
+    return `${runtime} ${args.map((arg) => (arg.includes(' ') ? `"${arg}"` : arg)).join(' ')}`;
 };
 const exitLine = (value) => {
     const parts = [];
@@ -173,6 +177,7 @@ const scriptTool = (runner, deps, name, spec) => {
             ...(exec?.signal ? { signal: exec.signal } : {}),
             timeoutMs: spec.timeoutMs,
             ...(spec.scope === undefined ? {} : { scope: spec.scope }),
+            ...(spec.skill === undefined ? {} : { skill: spec.skill }),
         })),
     });
 };
@@ -254,12 +259,16 @@ const statusRender = (value) => {
     const lines = [
         `DSH Taste ${value.pluginVersion}`,
         `upstream commit: ${value.commit}`,
+        ...(value.sources.length > 1
+            ? ['upstream sources:', ...value.sources.map((source) => `  ${source.id}: ${source.commit ?? 'unknown'}`)]
+            : []),
         'skills:',
         ...value.skills.map((skill) => {
             const label = skill.name === skill.upstreamName ? skill.name : `${skill.name} (upstream ${skill.upstreamName})`;
             return `  ${label} at ${skill.dir} — ${skill.files} files (${skill.bytes} bytes), ${skill.references} references, ${skill.scripts} scripts`;
         }),
         `node: ${value.nodePath}${value.nodePathIsSelf ? ' (this process)' : ''}${value.nodeExists ? '' : ' — not found'}`,
+        `python: ${value.pythonPath}${value.pythonExists ? '' : ' — not found'}`,
         `state: ${value.stateDir}`,
         `chrome: ${value.chromePath ?? 'not found'} (scripts also honour CHROME_PATH)`,
         `ffmpeg: ${value.ffmpegPath ?? 'not found'}`,
@@ -307,6 +316,12 @@ const verifyInstallation = async (cfg, pkg, manifest) => {
         }
         checks.push({ id: `extra:${extra.to}`, ok, detail: ok ? 'directory present' : `missing ${extraDir}` });
     }
+    const pythonExists = await programExists(cfg.pythonPath);
+    checks.push({
+        id: 'python',
+        ok: pythonExists,
+        detail: pythonExists ? cfg.pythonPath : `not found: ${cfg.pythonPath}`,
+    });
     try {
         await mkdir(cfg.stateDir, { recursive: true });
         await access(cfg.stateDir, constants.W_OK);
@@ -317,9 +332,15 @@ const verifyInstallation = async (cfg, pkg, manifest) => {
     }
     return { ok: checks.every((check) => check.ok), checks };
 };
+const programExists = async (program) => {
+    if (program.includes('/') || program.includes('\\') || /^[A-Za-z]:/.test(program)) {
+        return executableFile(program);
+    }
+    return (await detectOnPath(program)) !== null;
+};
 const statusTool = (cfg, deps) => deps.defineTool({
     name: 'taste_status',
-    description: 'Report the plugin version, the pinned upstream commit, every vendored skill (DSH Taste and Taste Copywriting), and whether node, Chrome and ffmpeg are available. Run this first when something looks wrong.',
+    description: 'Report the plugin version, every pinned upstream commit, every vendored skill (taste-skill, ui-ux-pro-max-skill and unslop), and whether node, Python, Chrome and ffmpeg are available. Run this first when something looks wrong.',
     parameters: {
         verify: { type: 'boolean', description: 'Run offline installation checks: package/manifest version, skill files, vendored extras and a writable state directory.' },
     },
@@ -336,7 +357,12 @@ const statusTool = (cfg, deps) => deps.defineTool({
         const pkg = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'));
         const manifest = await readManifest();
         const lock = JSON.parse(await readFile(join(ROOT, 'upstream.lock.json'), 'utf8'));
-        const primary = manifest.skills.find((entry) => entry.primary === true) ?? manifest.skills[0];
+        const sourceCommits = (lock.sources ?? []).map((source) => ({
+            id: source.id ?? 'unknown',
+            commit: source.commit ?? null,
+        }));
+        const primary = manifest.skills.find((entry) => entry.dir === 'taste-skill')
+            ?? manifest.skills.find((entry) => entry.primary === true) ?? manifest.skills[0];
         const skillDir = join(SKILLS_DIR, primary.dir);
         const scripts = (primary.scripts ?? []).map((path) => basename(path));
         const references = primary.references ?? [];
@@ -344,14 +370,19 @@ const statusTool = (cfg, deps) => deps.defineTool({
         return {
             ok: true,
             pluginVersion: pkg.version,
-            commit: lock.sources?.[0]?.commit ?? null,
+            commit: (lock.sources ?? []).find((source) => source.id === 'taste-skill')?.commit
+                ?? lock.sources?.[0]?.commit ?? null,
             skillName: cfg.skillName,
             skillDir,
-            skills: [...manifest.skills].sort((a, b) => Number(b.primary === true) - Number(a.primary === true)).map((skill) => ({
+            skills: [...manifest.skills].sort((a, b) => {
+                const group = (skill) => skill.dir === 'taste-skill' ? 0 : skill.dir === 'taste-copywriting' ? 1 : 2;
+                return group(a) - group(b) || (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0);
+            }).map((skill) => ({
                 name: servedName(cfg, skill),
                 upstreamName: skill.name,
+                source: skill.source ?? 'taste-skill',
                 dir: join(SKILLS_DIR, skill.dir),
-                primary: skill.primary === true,
+                primary: skill.dir === 'taste-skill',
                 files: skill.files,
                 bytes: skill.bytes,
                 references: (skill.references ?? []).length,
@@ -360,6 +391,9 @@ const statusTool = (cfg, deps) => deps.defineTool({
             nodePath: cfg.nodePath,
             nodePathIsSelf: cfg.nodePath === process.execPath,
             nodeExists: await fileExists(cfg.nodePath),
+            pythonPath: cfg.pythonPath,
+            pythonExists: await programExists(cfg.pythonPath),
+            sources: sourceCommits,
             stateDir: cfg.stateDir,
             chromePath: await detectChrome(cfg),
             ffmpegPath: await detectOnPath('ffmpeg'),
@@ -385,17 +419,22 @@ const statusTool = (cfg, deps) => deps.defineTool({
 });
 const runTool = (cfg, runner, deps) => deps.defineTool({
     name: 'taste_run',
-    description: 'Run any script from the vendored design skill with explicit arguments — the escape hatch for icons, photos, moments, effects, the new button/sign/story/gradient/paint tools and the scripts under scripts/, tools/ or assets/.',
+    description: 'Run any script from a vendored skill with explicit arguments — the escape hatch for icons, photos, moments, effects, button/sign/story/gradient/paint helpers, ui-ux-pro-max Python helpers and unslop scripts. Defaults to the primary taste-skill tree; set skill to run another vendored skill.',
     parameters: {
-        script: { type: 'string', required: true, description: 'Path relative to the primary skill directory, for example scripts/perf.mjs, tools/draw.mjs or assets/layout/deal.mjs.' },
+        script: { type: 'string', required: true, description: 'Path relative to the selected skill directory, for example scripts/perf.mjs, scripts/search.py, tools/draw.mjs or assets/layout/deal.mjs.' },
+        skill: { type: 'string', description: 'Vendored skill directory name, for example ui-ux-pro-max, design-system, brand or unslop; omit for the primary taste-skill tree.' },
         args: { type: 'array', items: { type: 'string' }, required: true, description: 'Arguments passed to the script verbatim.' },
     },
     output: { schema: OUTPUT_SCHEMA, render: (_args, value) => report('taste_run', value) },
     isConcurrencySafe: () => false,
     timeoutMs: cfg.timeoutMs,
     execute: async (args, exec) => {
+        const skill = typeof args.skill === 'string' && args.skill.trim() !== '' ? args.skill.trim() : undefined;
         try {
-            resolveScriptPath(deps.skillDir ?? await skillDirectory(SKILLS_DIR), args.script);
+            const base = skill === undefined
+                ? deps.skillDir ?? await skillDirectory(SKILLS_DIR)
+                : await skillDirectoryByName(skill);
+            resolveScriptPath(base, args.script);
         }
         catch (error) {
             throw new Error(errorMessage(error));
@@ -406,6 +445,7 @@ const runTool = (cfg, runner, deps) => deps.defineTool({
             cwd: await cwdOf(deps, exec),
             ...(exec?.signal ? { signal: exec.signal } : {}),
             timeoutMs: cfg.timeoutMs,
+            ...(skill === undefined ? {} : { skill }),
         }));
     },
 });
@@ -427,6 +467,9 @@ export function buildTools(cfg, runner, deps) {
         scriptTool(runner, deps, 'taste_shoot', SPECS.taste_shoot),
         scriptTool(runner, deps, 'taste_look', SPECS.taste_look),
         scriptTool(runner, deps, 'taste_perf', SPECS.taste_perf),
+        scriptTool(runner, deps, 'taste_uiux_search', SPECS.taste_uiux_search),
+        scriptTool(runner, deps, 'taste_unslop_snapshot', SPECS.taste_unslop_snapshot),
+        scriptTool(runner, deps, 'taste_unslop_story', SPECS.taste_unslop_story),
         runTool(cfg, runner, deps),
     ];
 }

@@ -66,9 +66,9 @@ test('the generated manifest matches the vendored tree on disk', async () => {
   const skillsDir = fileURLToPath(new URL('../skills/', import.meta.url))
   const manifest = JSON.parse(await readFile(join(skillsDir, 'taste.manifest.json'), 'utf8'))
   const lock = JSON.parse(await readFile(fileURLToPath(new URL('../upstream.lock.json', import.meta.url)), 'utf8'))
-  const skill = manifest.skills.find((s: { primary?: boolean }) => s.primary)
+  const skill = manifest.skills.find((s: { dir: string }) => s.dir === 'taste-skill')
   assert.ok(skill)
-  assert.equal(manifest.skills.length, 2)
+  assert.equal(manifest.skills.length, 10)
   assert.equal(skill.dir, 'taste-skill')
   assert.equal(skill.name, 'design-taste-frontend')
   assert.equal(skill.bodyStart > 0, true)
@@ -79,12 +79,25 @@ test('the generated manifest matches the vendored tree on disk', async () => {
   const copywriting = manifest.skills.find((s: { dir: string }) => s.dir === 'taste-copywriting')
   assert.equal(copywriting.name, 'taste-copywriting')
   assert.equal(copywriting.files, 1)
+  const uiux = manifest.skills.find((s: { dir: string }) => s.dir === 'ui-ux-pro-max')
+  assert.ok(uiux)
+  assert.equal(uiux.source, 'ui-ux-pro-max-skill')
+  assert.equal(uiux.scripts.includes('scripts/search.py'), true)
+  assert.equal(uiux.references.includes('references/pro-rules.md'), true)
+  const unslop = manifest.skills.find((s: { dir: string }) => s.dir === 'unslop')
+  assert.ok(unslop)
+  assert.equal(unslop.source, 'unslop')
+  assert.equal(unslop.scripts.includes('scripts/snapshot.mjs'), true)
+  assert.equal(unslop.scripts.includes('scripts/story.mjs'), true)
   const files = await walkFiles(join(skillsDir, skill.dir))
   assert.equal(treeHashOf(files), skill.treeHash)
   const locked = lock.skills.find((s: { dir: string }) => s.dir === skill.dir)
   assert.ok(locked)
   assert.equal(locked.treeHash, skill.treeHash)
-  assert.match(lock.sources[0].commit, /^[0-9a-f]{40}$/)
+  assert.deepEqual(lock.sources.map((source: { id: string }) => source.id), [
+    'taste-skill', 'ui-ux-pro-max-skill', 'unslop',
+  ])
+  for (const source of lock.sources) assert.match(source.commit, /^[0-9a-f]{40}$/)
 })
 
 test('the manifest records the package version', async () => {
@@ -97,8 +110,8 @@ test('portable upstream extras are vendored and locked', async () => {
   const root = fileURLToPath(new URL('../', import.meta.url))
   const manifest = JSON.parse(await readFile(join(root, 'skills/taste.manifest.json'), 'utf8'))
   const lock = JSON.parse(await readFile(join(root, 'upstream.lock.json'), 'utf8'))
-  assert.deepEqual(manifest.extras.map((extra: { to: string }) => extra.to), ['tools', 'examples/v2.6'])
-  assert.deepEqual(lock.extras.map((extra: { to: string }) => extra.to), ['tools', 'examples/v2.6'])
+  assert.deepEqual(manifest.extras.map((extra: { to: string }) => extra.to), ['tools', 'examples/v2.6', 'examples/unslop'])
+  assert.deepEqual(lock.extras.map((extra: { to: string }) => extra.to), ['tools', 'examples/v2.6', 'examples/unslop'])
 
   const tools = await walkFiles(join(root, 'tools'))
   assert.deepEqual(tools.map((file) => file.path), [
@@ -111,7 +124,7 @@ test('portable upstream extras are vendored and locked', async () => {
     const files = await walkFiles(join(root, extra.to))
     assert.equal(files.length, extra.files)
     assert.equal(treeHashOf(files), extra.treeHash)
-    assert.equal(extra.source, 'taste-skill')
+    assert.equal(extra.source, extra.to === 'examples/unslop' ? 'unslop' : 'taste-skill')
     const recorded = manifest.extras.find((entry: { to: string }) => entry.to === extra.to)
     assert.equal(recorded.treeHash, extra.treeHash)
   }

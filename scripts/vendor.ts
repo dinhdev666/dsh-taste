@@ -22,6 +22,7 @@ import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { errorMessage } from '../lib/errors.js'
 import { isTruthyFlag } from '../lib/frontmatter.js'
+import { adaptSkillTree } from './adapt-upstream.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const SKILLS_DIR = join(ROOT, 'skills')
@@ -51,6 +52,10 @@ interface VendorSource {
   readonly primary: string
   readonly homepage?: string
   readonly license?: string
+  /** Platform adaptation key applied to copied skill trees for DSH. */
+  readonly adapt?: string
+  /** Files or directory names removed from copied skill trees (host-only assets). */
+  readonly exclude?: readonly string[]
   readonly extras?: readonly VendorExtra[]
 }
 
@@ -387,8 +392,10 @@ const resourcePaths = (files: readonly FileEntry[], prefix: string): string[] =>
   .map((file) => file.path)
   // `scripts/lib/` holds upstream's internal helpers; the model runs the
   // top-level executables, and listing every helper would flood the skill
-  // index.
-  .filter((path) => path.startsWith(`${prefix}/`) && (prefix !== 'scripts' || /^scripts\/[^/]+\.mjs$/.test(path)))
+  // index for taste-skill. Newer upstreams keep Python and CommonJS entry
+  // points in top-level or nested script folders, so those are listed too.
+  .filter((path) => path.startsWith(`${prefix}/`) && (prefix !== 'scripts'
+    || (/^scripts\/[^/]+\.(?:mjs|js|cjs|py)$/.test(path) || /^scripts\/.*\.(?:py|cjs)$/.test(path))))
   .sort(byCodePoint)
 
 const skillDirectories = async (root: string): Promise<string[]> =>
@@ -434,6 +441,7 @@ async function buildEntries(
     }
     const to = join(SKILLS_DIR, dir)
     await copyTree(from, to)
+    await adaptSkillTree(source.id, to, source.exclude ?? [])
     await assertNoCrlf(to)
     const files = await walkFiles(to)
     const allPaths = resourcePaths(files, 'scripts')
@@ -564,7 +572,7 @@ export async function checkDrift(options: DriftOptions = {}): Promise<string[]> 
 
   const live = options.liveDirs
     ?? (await readdir(skillsDir, { withFileTypes: true }))
-      .filter((entry) => entry.isDirectory())
+      .filter((entry) => entry.isDirectory() && entry.name !== 'licenses')
       .map((entry) => entry.name)
   for (const dir of live) {
     if (!recorded.has(dir)) drift.push(`${dir}: present in skills/ but not in the manifest`)
@@ -620,6 +628,7 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<nu
 
   await rm(TMP_DIR, { recursive: true, force: true })
   await mkdir(SKILLS_DIR, { recursive: true })
+  await rm(join(SKILLS_DIR, 'licenses'), { recursive: true, force: true })
 
   try {
     for (const source of config.sources) {
@@ -643,7 +652,13 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<nu
 
       const licenseFile = join(clone, 'LICENSE')
       if ((await stat(licenseFile).catch(() => null))?.isFile()) {
-        await cp(licenseFile, join(SKILLS_DIR, 'UPSTREAM-LICENSE.txt'), { force: true })
+        const licensesDir = join(SKILLS_DIR, 'licenses')
+        await mkdir(licensesDir, { recursive: true })
+        await cp(licenseFile, join(licensesDir, `${source.id}-LICENSE.txt`), { force: true })
+        // Backwards-compatible copy of the primary source's license.
+        if (sources.length === 1) {
+          await cp(licenseFile, join(SKILLS_DIR, 'UPSTREAM-LICENSE.txt'), { force: true })
+        }
       }
       console.log(`vendored ${source.id}@${commit.slice(0, 7)}: ${built.skills.length} skill(s), ${built.skills.reduce((n, skill) => n + skill.files, 0)} files`)
     }

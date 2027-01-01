@@ -1,16 +1,20 @@
 {
   "name": "dsh-taste",
   "version": "2.6.1",
-  "description": "DSH Taste is a DeepSeek Harness plugin for taste-skill 2.6: the design and copywriting skills ship inside the package with their scripts, references and assets, and native tools expose the design, browser review and copy checks.",
+  "description": "DeepSeek Harness plugin bundling taste-skill, ui-ux-pro-max-skill and unslop: ten design, UI/UX and copywriting skills with native search, browser review, copy/motion lint, finish-gate and unslop capture/story tools.",
   "keywords": [
     "deepseek-harness",
     "dsh",
     "dsh-plugin",
     "cordis",
-    "taste-skill",
     "agent-skill",
+    "taste-skill",
+    "ui-ux-pro-max",
+    "unslop",
     "design",
+    "ui-ux",
     "copywriting",
+    "design-system",
     "frontend",
     "anti-slop"
   ],
@@ -36,6 +40,7 @@
     "skills",
     "tools",
     "examples/v2.6",
+    "examples/unslop",
     "upstream.lock.json"
   ],
   "dsh": {

@@ -25,3 +25,22 @@ test('the notice and the readme attribute the vendored skill to upstream', async
   assert.match(readme, /Leonxlnx \(Leon Lin\) and contributors/)
   assert.match(readme, /skills\/UPSTREAM-LICENSE\.txt/)
 })
+
+test('the notice, readme and licenses cover every upstream source', async () => {
+  const [notice, readme, uiux, unslop, taste] = await Promise.all([
+    read('NOTICE.md'),
+    read('README.md'),
+    read('skills/licenses/ui-ux-pro-max-skill-LICENSE.txt'),
+    read('skills/licenses/unslop-LICENSE.txt'),
+    read('skills/licenses/taste-skill-LICENSE.txt'),
+  ])
+  for (const name of ['nextlevelbuilder/ui-ux-pro-max-skill', 'heydamir/unslop']) {
+    assert.equal(notice.includes(name), true, name)
+    assert.equal(readme.includes(name), true, name)
+  }
+  assert.match(notice, /CC BY 4\.0/)
+  assert.match(readme, /Damir Sokolovsky/)
+  assert.match(uiux, /MIT License/)
+  assert.match(unslop, /Creative Commons Attribution 4\.0 International/)
+  assert.match(taste, /MIT License/)
+})

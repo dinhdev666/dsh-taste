@@ -166,6 +166,28 @@ test('the runner exports DSH-safe upstream state paths to the child', async () =
   await rm(dir, { recursive: true, force: true })
 })
 
+test('the runner invokes Python helpers with pythonPath and disables bytecode writes', async () => {
+  const dir = await skillsFixture()
+  await writeFile(join(dir, 'scripts', 'helper.py'), 'print("ok")\n')
+  let spec: ScriptSpawnSpec | undefined
+  const spySpawn = (input: ScriptSpawnSpec) => {
+    spec = input
+    return seamSpawn(input)
+  }
+  const cfg = resolveConfig({ pythonPath: 'python3' }, {})
+  const result = await createRunner(cfg, spySpawn, { skillDir: dir })
+    .run({ script: 'scripts/helper.py', args: ['--flag'], cwd: dir })
+  assert.ok(spec)
+  assert.equal(spec.argv[0], 'python3')
+  assert.match(spec.argv[1], /scripts[\\/]helper\.py$/)
+  assert.deepEqual(spec.argv.slice(2), ['--flag'])
+  assert.equal(spec.env.PYTHONDONTWRITEBYTECODE, '1')
+  assert.equal(spec.env.PYTHONIOENCODING, 'utf-8')
+  assert.equal(spec.env.ELECTRON_RUN_AS_NODE, undefined)
+  assert.equal(result.ok, true, result.stderr)
+  await rm(dir, { recursive: true, force: true })
+})
+
 test('a caller cancellation aborts the child and is not a script conclusion', async () => {
   const dir = await skillsFixture()
   const controller = new AbortController()

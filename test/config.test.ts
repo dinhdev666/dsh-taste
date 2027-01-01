@@ -18,6 +18,7 @@ test('defaults', () => {
   assert.equal(cfg.graceMs, 10000)
   assert.equal(cfg.listScripts, false)
   assert.equal(cfg.chromePath, undefined)
+  assert.equal(cfg.pythonPath, process.platform === 'win32' ? 'python' : 'python3')
   assert.equal(cfg.stateDir.endsWith('dsh-taste'), true)
 })
 
@@ -49,6 +50,16 @@ test('nodePath precedence: config, DSH_TASTE_NODE, DSH_NODE_EXECUTABLE, execPath
   assert.equal(resolveConfig({}, env).nodePath, '/a')
   assert.equal(resolveConfig({}, { DSH_NODE_EXECUTABLE: '/b' }).nodePath, '/b')
   assert.equal(resolveConfig({}, {}).nodePath, process.execPath)
+})
+
+test('pythonPath precedence: config, DSH_TASTE_PYTHON, DSH_PYTHON_EXECUTABLE, platform default', () => {
+  const env = { DSH_TASTE_PYTHON: '/a/python', DSH_PYTHON_EXECUTABLE: '/b/python' }
+  assert.equal(resolveConfig({ pythonPath: '/c/python' }, env).pythonPath, '/c/python')
+  assert.equal(resolveConfig({}, env).pythonPath, '/a/python')
+  assert.equal(resolveConfig({}, { DSH_PYTHON_EXECUTABLE: '/b/python' }).pythonPath, '/b/python')
+  assert.equal(resolveConfig({}, {}).pythonPath, process.platform === 'win32' ? 'python' : 'python3')
+  assert.equal(resolveConfig({ pythonPath: '~/venv/bin/python' }, {}).pythonPath, join(homedir(), 'venv', 'bin', 'python'))
+  assert.equal(resolveConfig({}, { DSH_TASTE_PYTHON: 'python3.12' }).pythonPath, 'python3.12')
 })
 
 test('invalid values throw with a dsh-taste prefix', () => {

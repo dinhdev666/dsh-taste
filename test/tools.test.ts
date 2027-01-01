@@ -31,15 +31,18 @@ const textOf = (tool: any, value: unknown): string => tool.output.render({}, val
   .map((block: any) => block.text)
   .join('\n')
 
-test('all fourteen tools are built, named and serialized', () => {
+test('all seventeen tools are built, named and serialized', () => {
   const built = tools()
-  assert.equal(built.length, 14)
+  assert.equal(built.length, 17)
   assert.deepEqual(built.map((t) => t.name), [...TOOL_NAMES])
   assert.equal(TOOL_NAMES.includes('taste_style' as any), true)
   assert.equal(TOOL_NAMES.includes('taste_look' as any), true)
   assert.equal(TOOL_NAMES.includes('taste_perf' as any), true)
   for (const name of ['taste_motion_lint', 'taste_inspect', 'taste_rates', 'taste_lineup']) {
     assert.equal(TOOL_NAMES.includes(name as any), true)
+  }
+  for (const name of ['taste_uiux_search', 'taste_unslop_snapshot', 'taste_unslop_story']) {
+    assert.equal(TOOL_NAMES.includes(name as any), true, name)
   }
   for (const tool of built) {
     assert.equal(typeof tool.description, 'string')
@@ -65,6 +68,10 @@ test('required parameters are declared required', () => {
   assert.equal(byName.taste_look.parameters.target.required, undefined)
   assert.equal(byName.taste_rates.parameters.input.required, undefined)
   assert.equal(byName.taste_perf.parameters.target.required, true)
+  assert.equal(byName.taste_uiux_search.parameters.query.required, true)
+  assert.equal(byName.taste_unslop_snapshot.parameters.url.required, true)
+  assert.equal(byName.taste_unslop_snapshot.parameters.out.required, true)
+  assert.equal(byName.taste_unslop_story.parameters.input.required, true)
   assert.equal(byName.taste_run.parameters.script.required, true)
   assert.equal(byName.taste_run.parameters.args.required, true)
 })
@@ -192,6 +199,46 @@ test('argv shape for taste_perf carries the typed flags', async () => {
   ])
 })
 
+test('argv shapes for ui-ux search and unslop tools carry their typed flags', async () => {
+  const seen: any[] = []
+  const spy = {
+    run: async (request: any) => {
+      seen.push(request)
+      return { ...(await runner.run(request)), argv: request.args }
+    },
+  }
+  const built: any[] = buildTools(CFG, spy, { defineTool, resolveCwd: async () => '/work' })
+  const byName: Record<string, any> = Object.fromEntries(built.map((t) => [t.name, t]))
+  await byName.taste_uiux_search.execute({
+    query: 'fintech dashboard rtl', domain: 'style', rtl: 'full', maxResults: 5, json: true,
+  }, {})
+  await byName.taste_uiux_search.execute({
+    query: 'clinic booking', designSystem: true, projectName: 'Clinic', persist: true,
+    outputDir: '/tmp/project', preview: true, tokens: 'css', variance: 8, motion: 7, density: 6,
+  }, {})
+  await byName.taste_unslop_snapshot.execute({ url: 'https://example.com', out: 'unslop/original.html', dark: true, width: 1280 }, {})
+  await byName.taste_unslop_story.execute({ input: 'unslop-story/story.html', out: 'unslop-story.mp4', wide: true }, {})
+  await byName.taste_unslop_story.execute({ input: 'unslop-story/story.html', play: true }, {})
+  assert.deepEqual(seen[0].args, [
+    'fintech dashboard rtl', '--domain', 'style', '--rtl', 'full', '--max-results', '5', '--json',
+  ])
+  assert.equal(seen[0].skill, 'ui-ux-pro-max')
+  assert.equal(seen[0].script, 'scripts/search.py')
+  assert.deepEqual(seen[1].args, [
+    'clinic booking', '--design-system', '--project-name', 'Clinic', '--persist', '--output-dir',
+    '/tmp/project', '--preview', '--tokens', 'css', '--variance', '8', '--motion', '7', '--density', '6',
+  ])
+  assert.deepEqual(seen[2].args, [
+    'https://example.com', 'unslop/original.html', '--dark', '--width', '1280',
+  ])
+  assert.equal(seen[2].skill, 'unslop')
+  assert.equal(seen[2].script, 'scripts/snapshot.mjs')
+  assert.deepEqual(seen[3].args, ['unslop-story/story.html', 'unslop-story.mp4', '--wide'])
+  assert.equal(seen[3].skill, 'unslop')
+  assert.equal(seen[3].script, 'scripts/story.mjs')
+  assert.deepEqual(seen[4].args, ['unslop-story/story.html', '--play'])
+})
+
 test('render reports state, exit code, stdout and the findings note', async () => {
   const gate = tools().find((t) => t.name === 'taste_gate')
   const value = await gate.execute({ target: 'index.html' }, {})
@@ -209,6 +256,25 @@ test('taste_run refuses a path outside the skill and accepts a nested script', a
   assert.equal(accepted.ok, true)
   const newTool = await run.execute({ script: 'tools/draw.mjs', args: ['--help'] }, {})
   assert.equal(newTool.ok, true)
+  await assert.rejects(() => run.execute({ skill: '../evil', script: 'scripts/search.py', args: [] }, {}), /dsh-taste:/)
+  await assert.rejects(() => run.execute({ skill: 'no-such-skill', script: 'scripts/search.py', args: [] }, {}), /unknown skill directory/)
+})
+
+test('taste_run targets another vendored skill by its directory name', async () => {
+  const seen: any[] = []
+  const spy = {
+    run: async (request: any) => {
+      seen.push(request)
+      return { ...(await runner.run(request)), argv: request.args }
+    },
+  }
+  const run: any = buildTools(CFG, spy, { defineTool, resolveCwd: async () => '/work' })
+    .find((t) => t.name === 'taste_run')
+  const result = await run.execute({ skill: 'design-system', script: 'scripts/search-slides.py', args: ['pitch'] }, {})
+  assert.equal(result.ok, true)
+  assert.equal(seen[0].skill, 'design-system')
+  assert.equal(seen[0].script, 'scripts/search-slides.py')
+  assert.deepEqual(seen[0].args, ['pitch'])
 })
 
 test('execution failures throw for DSH while findings remain successful conclusions', async () => {
@@ -231,29 +297,40 @@ test('execution failures throw for DSH while findings remain successful conclusi
   await assert.rejects(() => failed.execute({ kind: 'site', brief: 'x' }, {}), /DSH Taste taste_style — ERROR[\s\S]*bad brief/)
 })
 
-test('taste_status reports the interpreter, vendored commit and both skills', async () => {
+test('taste_status reports the interpreters, vendored commits and every skill', async () => {
   const status = tools().find((t) => t.name === 'taste_status')
   const value = await status.execute({}, {})
   assert.equal(value.ok, true)
   assert.match(value.pluginVersion, /^2\.6\.\d+/)
   assert.match(value.commit, /^[0-9a-f]{40}$/)
   assert.equal(value.skillName, 'dsh-taste')
+  assert.equal(typeof value.pythonPath, 'string')
+  assert.equal(typeof value.pythonExists, 'boolean')
+  assert.deepEqual(value.sources.map((source: any) => source.id), ['taste-skill', 'ui-ux-pro-max-skill', 'unslop'])
+  assert.equal(value.sources.every((source: any) => /^[0-9a-f]{40}$/.test(source.commit)), true)
   assert.equal(Array.isArray(value.scripts), true)
   assert.equal(value.scripts.includes('gate.mjs'), true)
   assert.equal(value.scripts.includes('style.mjs'), true)
   assert.equal(value.scripts.includes('look.mjs'), true)
-  assert.deepEqual(value.skills.map((skill: any) => skill.name), ['dsh-taste', 'taste-copywriting'])
+  assert.deepEqual(value.skills.map((skill: any) => skill.name), [
+    'dsh-taste', 'taste-copywriting', 'banner-design', 'brand', 'design', 'design-system',
+    'slides', 'ui-styling', 'ui-ux-pro-max', 'unslop',
+  ])
   assert.equal(value.skills[0].upstreamName, 'design-taste-frontend')
   assert.equal(value.skills[0].primary, true)
   assert.equal(value.skills[1].primary, false)
-  assert.deepEqual(value.extras.map((extra: any) => extra.to), ['tools', 'examples/v2.6'])
+  assert.deepEqual(value.extras.map((extra: any) => extra.to), ['tools', 'examples/v2.6', 'examples/unslop'])
   assert.equal(value.replayPath.endsWith(join('tools', 'replay.html')), true)
   assert.equal(value.stateDir, CFG.stateDir)
   const text = textOf(status, value)
   assert.match(text, /node/i)
+  assert.match(text, /python: /)
+  assert.match(text, /upstream sources:/)
   assert.match(text, /^DSH Taste \d+\.\d+\.\d+/)
   assert.match(text, /dsh-taste \(upstream design-taste-frontend\)/)
   assert.match(text, /taste-copywriting at /)
+  assert.match(text, /ui-ux-pro-max at /)
+  assert.match(text, /unslop at /)
   assert.match(text, /upstream extras:[\s\S]*tools at /)
   assert.match(text, /motion review viewer: .*replay\.html/)
   assert.match(text, /state: .*dsh-taste/)
@@ -286,7 +363,7 @@ test('taste_status verify reports ready and unready installations', async () => 
       .find((tool) => tool.name === 'taste_status')!
     const readyValue: any = await ready.execute({ verify: true }, {})
     assert.equal(readyValue.diagnostics.ok, true)
-    for (const id of ['version', 'skill:taste-skill', 'skill:taste-copywriting', 'extra:tools', 'extra:examples/v2.6', 'state-dir']) {
+    for (const id of ['version', 'skill:taste-skill', 'skill:taste-copywriting', 'skill:ui-ux-pro-max', 'skill:unslop', 'extra:tools', 'extra:examples/v2.6', 'extra:examples/unslop', 'python', 'state-dir']) {
       assert.equal(readyValue.diagnostics.checks.some((check: any) => check.id === id && check.ok === true), true, id)
     }
     assert.match(textOf(ready, readyValue), /verification:[\s\S]*\[ok\] state-dir[\s\S]*ready/)
