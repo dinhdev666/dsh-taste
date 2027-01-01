@@ -191,11 +191,23 @@ function main(argv: readonly string[] = process.argv.slice(2)): number {
   const beforeAt = argv.indexOf('--before')
   const headAt = argv.indexOf('--head')
   if (beforeAt !== -1 || headAt !== -1) {
-    const before = beforeAt === -1 ? undefined : argv[beforeAt + 1]
-    const head = headAt === -1 ? 'HEAD' : argv[headAt + 1]
-    if (head === undefined) {
-      console.error('--head needs a value, such as HEAD')
-      return 2
+    let before: string | undefined
+    if (beforeAt !== -1) {
+      const value = argv[beforeAt + 1]
+      if (value === undefined || value.startsWith('--')) {
+        console.error('--before needs a value, such as a commit SHA')
+        return 2
+      }
+      before = value
+    }
+    let head = 'HEAD'
+    if (headAt !== -1) {
+      const value = argv[headAt + 1]
+      if (value === undefined || value.startsWith('--')) {
+        console.error('--head needs a value, such as HEAD')
+        return 2
+      }
+      head = value
     }
     return checkRange([resolveRange({ before, head })])
   }
@@ -203,7 +215,7 @@ function main(argv: readonly string[] = process.argv.slice(2)): number {
   const revAt = argv.indexOf('--rev')
   if (rangeAt !== -1) {
     const range = argv[rangeAt + 1]
-    if (range === undefined) {
+    if (range === undefined || range.startsWith('--')) {
       console.error('--range needs a value, such as origin/main..HEAD')
       return 2
     }
@@ -211,7 +223,7 @@ function main(argv: readonly string[] = process.argv.slice(2)): number {
   }
   if (revAt !== -1) {
     const rev = argv[revAt + 1]
-    if (rev === undefined) {
+    if (rev === undefined || rev.startsWith('--')) {
       console.error('--rev needs a value, such as HEAD')
       return 2
     }

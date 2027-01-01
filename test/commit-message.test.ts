@@ -140,3 +140,13 @@ test('the range adapts to a new branch and to a rewritten history', async () => 
 
   await rm(dir, { recursive: true, force: true })
 })
+
+test('the CLI rejects options without values', () => {
+  const script = fileURLToPath(new URL('../scripts/check-commit-messages.ts', import.meta.url))
+  const tsx = fileURLToPath(new URL('../node_modules/tsx/dist/cli.mjs', import.meta.url))
+  for (const args of [['--before'], ['--head'], ['--before', '--head', 'HEAD'], ['--range'], ['--rev']]) {
+    const result = spawnSync(process.execPath, [tsx, script, ...args], { encoding: 'utf8' })
+    assert.equal(result.status, 2, args.join(' '))
+    assert.match(result.stderr, /needs a value/, args.join(' '))
+  }
+})
