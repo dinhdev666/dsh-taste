@@ -38,6 +38,10 @@ const TEXT_EXTENSIONS = new Set([
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
+const isSafeSegment = (value: unknown): value is string =>
+  typeof value === 'string' && value !== '' && value !== '.' && value !== '..'
+  && !value.includes('/') && !value.includes('\\') && !value.includes('\0')
+
 interface FileEntry {
   readonly path: string
   readonly bytes: number
@@ -134,7 +138,12 @@ interface LockFile {
   readonly sources?: readonly LockSource[]
   readonly upstreamDirs?: readonly string[]
   readonly skipped?: readonly SkippedSkill[]
-  readonly skills?: ReadonlyArray<{ readonly dir: string }>
+  readonly skills?: ReadonlyArray<{
+    readonly dir: string
+    readonly name?: string
+    readonly files?: number
+    readonly treeHash?: string
+  }>
   readonly extras?: ReadonlyArray<{
     readonly from?: string
     readonly to: string
@@ -146,7 +155,12 @@ interface LockFile {
 }
 
 interface ManifestFile {
-  readonly skills?: ReadonlyArray<{ readonly dir: string; readonly treeHash?: string }>
+  readonly skills?: ReadonlyArray<{
+    readonly dir: string
+    readonly name?: string
+    readonly files?: number
+    readonly treeHash?: string
+  }>
   readonly extras?: ReadonlyArray<{
     readonly to: string
     readonly files?: number
@@ -494,6 +508,10 @@ export async function checkDrift(options: DriftOptions = {}): Promise<string[]> 
   const drift: string[] = []
   const recorded = new Set<string>()
   for (const skill of manifest.skills) {
+    if (!isSafeSegment(skill.dir)) {
+      drift.push(`${String(skill.dir)}: unsafe skill directory in the manifest`)
+      continue
+    }
     recorded.add(skill.dir)
     const dir = join(skillsDir, skill.dir)
     if ((await stat(dir).catch(() => null))?.isDirectory() !== true) {
@@ -510,13 +528,47 @@ export async function checkDrift(options: DriftOptions = {}): Promise<string[]> 
   } catch (error) {
     drift.push(`upstream.lock.json is missing or unreadable: ${(error as Error).message}`)
   }
-  const skippedDirs = new Set((lock?.skipped ?? []).map((entry) => entry.dir))
-  for (const dir of lock?.upstreamDirs ?? []) {
+  if (lock !== null && lock.skills !== undefined && !Array.isArray(lock.skills)) {
+    drift.push('upstream.lock.json skills is not an array')
+  }
+  if (lock !== null && lock.extras !== undefined && !Array.isArray(lock.extras)) {
+    drift.push('upstream.lock.json extras is not an array')
+  }
+  const lockSkills = (Array.isArray(lock?.skills) ? lock.skills : [])
+    .filter((entry): entry is NonNullable<typeof entry> =>
+      typeof entry === 'object' && entry !== null && typeof (entry as { dir?: unknown }).dir === 'string')
+  if (Array.isArray(lock?.skills) && lockSkills.length !== lock.skills.length) {
+    drift.push('upstream.lock.json has a malformed skill entry')
+  }
+  const lockedSkills = new Map(lockSkills.map((entry) => [entry.dir, entry]))
+  for (const skill of manifest.skills) {
+    if (!isSafeSegment(skill.dir)) continue
+    const lockedSkill = lockedSkills.get(skill.dir)
+    if (lock !== null && lockedSkill === undefined) {
+      drift.push(`${skill.dir}: recorded in the manifest but absent from upstream.lock.json`)
+      continue
+    }
+    if (lockedSkill === undefined) continue
+    if (lockedSkill.treeHash !== undefined && skill.treeHash !== lockedSkill.treeHash) {
+      drift.push(`${skill.dir}: manifest treeHash does not match upstream.lock.json`)
+    }
+    if (lockedSkill.name !== undefined && skill.name !== undefined && skill.name !== lockedSkill.name) {
+      drift.push(`${skill.dir}: manifest name ${String(skill.name)} does not match upstream.lock.json ${String(lockedSkill.name)}`)
+    }
+    if (lockedSkill.files !== undefined && skill.files !== undefined && skill.files !== lockedSkill.files) {
+      drift.push(`${skill.dir}: manifest records ${String(skill.files)} files, the lock records ${lockedSkill.files}`)
+    }
+  }
+  const skippedDirs = new Set((Array.isArray(lock?.skipped) ? lock.skipped : [])
+    .filter((entry) => typeof entry === 'object' && entry !== null && typeof (entry as { dir?: unknown }).dir === 'string')
+    .map((entry) => entry.dir))
+  const lockUpstreamDirs = Array.isArray(lock?.upstreamDirs) ? lock.upstreamDirs : []
+  for (const dir of lockUpstreamDirs) {
     if (!recorded.has(dir) && !skippedDirs.has(dir)) {
       drift.push(`${dir}: recorded upstream but absent from the manifest`)
     }
   }
-  for (const skill of lock?.skills ?? []) {
+  for (const skill of lockSkills) {
     if (!recorded.has(skill.dir)) drift.push(`${skill.dir}: recorded in upstream.lock.json but absent from the manifest`)
   }
 
@@ -526,7 +578,13 @@ export async function checkDrift(options: DriftOptions = {}): Promise<string[]> 
   if (manifest.extras !== undefined && !Array.isArray(manifest.extras)) {
     drift.push('skills/taste.manifest.json extras is not an array')
   }
-  const lockExtras = new Map((lock?.extras ?? []).map((extra) => [extra.to, extra]))
+  const lockExtrasList = (Array.isArray(lock?.extras) ? lock.extras : [])
+    .filter((entry): entry is NonNullable<typeof entry> =>
+      typeof entry === 'object' && entry !== null && typeof (entry as { to?: unknown }).to === 'string')
+  if (Array.isArray(lock?.extras) && lockExtrasList.length !== lock.extras.length) {
+    drift.push('upstream.lock.json has a malformed extras entry')
+  }
+  const lockExtras = new Map(lockExtrasList.map((extra) => [extra.to, extra]))
   for (const [to, recordedExtra] of manifestExtras) {
     const lockedExtra = lockExtras.get(to)
     if (lockedExtra === undefined) {
@@ -548,7 +606,7 @@ export async function checkDrift(options: DriftOptions = {}): Promise<string[]> 
   }
 
   const repoRoot = options.repoRoot ?? ROOT
-  for (const extra of lock?.extras ?? []) {
+  for (const extra of lockExtrasList) {
     let target: string
     try {
       target = join(repoRoot, ...extraDestinationParts(extra.to))
@@ -599,7 +657,9 @@ async function runCheck(): Promise<number> {
       continue
     }
     const locked = (lock?.sources ?? []).find((entry) => entry.id === source.id)
-    if (locked !== undefined && locked.commit !== commit) {
+    if (locked === undefined) {
+      if (lock !== null) drift.push(`${source.id}: missing from upstream.lock.json`)
+    } else if (locked.commit !== commit) {
       drift.push(`${source.id}: upstream ${source.ref} is ${commit}, the lock records ${locked.commit}`)
     }
   }

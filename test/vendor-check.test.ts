@@ -139,3 +139,44 @@ test('an unsafe extra destination in the lock is reported as drift, not followed
   assert.equal(drift.some((line) => /lib.*tools\/ or examples\//.test(line)), true)
   await rm(f.root, { recursive: true, force: true })
 })
+
+test('manifest and lock skill entries must agree with each other', async () => {
+  const f = await fixture()
+  const driftFor = async (patchManifest: (m: any) => void, patchLock: (l: any) => void) => {
+    const manifest = JSON.parse(JSON.stringify(f.manifest))
+    const lock = JSON.parse(JSON.stringify(f.lock))
+    patchManifest(manifest)
+    patchLock(lock)
+    await writeFile(f.manifestPath, JSON.stringify(manifest))
+    await writeFile(f.lockPath, JSON.stringify(lock))
+    return checkDrift({ ...f, liveDirs: ['taste-skill'] })
+  }
+
+  assert.equal((await driftFor(() => {}, (lock) => { lock.skills[0].treeHash = 'b'.repeat(64) }))
+    .some((line) => /manifest treeHash does not match upstream\.lock\.json/.test(line)), true)
+  assert.equal((await driftFor((manifest) => { manifest.skills[0].name = 'y' }, () => {}))
+    .some((line) => /manifest name y does not match upstream\.lock\.json x/.test(line)), true)
+  assert.equal((await driftFor((manifest) => { manifest.skills[0].files = 2 }, () => {}))
+    .some((line) => /manifest records 2 files, the lock records 1/.test(line)), true)
+  assert.equal((await driftFor(() => {}, (lock) => { lock.skills = [] }))
+    .some((line) => /taste-skill: recorded in the manifest but absent from upstream\.lock\.json/.test(line)), true)
+  await rm(f.root, { recursive: true, force: true })
+})
+
+test('unsafe manifest directories and malformed lock collections are reported as drift', async () => {
+  const f = await fixture()
+  f.manifest.skills[0]!.dir = '../outside'
+  await writeFile(f.manifestPath, JSON.stringify(f.manifest))
+  const unsafe = await checkDrift({ ...f, liveDirs: ['taste-skill'] })
+  assert.equal(unsafe.some((line) => /unsafe skill directory/.test(line)), true)
+  await rm(f.root, { recursive: true, force: true })
+
+  const g = await fixture()
+  ;(g.lock as Record<string, unknown>).skills = {}
+  ;(g.lock as Record<string, unknown>).extras = {}
+  await writeFile(g.lockPath, JSON.stringify(g.lock))
+  const malformed = await checkDrift({ ...g, liveDirs: ['taste-skill'] })
+  assert.equal(malformed.some((line) => /skills is not an array/.test(line)), true)
+  assert.equal(malformed.some((line) => /extras is not an array/.test(line)), true)
+  await rm(g.root, { recursive: true, force: true })
+})
