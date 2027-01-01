@@ -135,7 +135,7 @@ lockfile and loses the change.
 
 | Tool | What it does |
 | --- | --- |
-| `taste_status` | Self-check: plugin version, every pinned upstream commit, all ten vendored skills, generated extras, motion viewer path, resolved state directory, and node/Python/Chrome/ffmpeg availability. Pass `verify: true` to run offline installation checks (version, skill files, extras, Python and writable state directory). Run this first when something looks wrong. |
+| `taste_status` | Self-check: plugin version, every pinned upstream commit, all ten vendored skills, generated extras, motion viewer path, resolved state directory, and node/Python/Chrome/ffmpeg availability. Pass `verify: true` to run offline installation checks (version, skill files, extras, Python and writable state directory). Run this first when something looks wrong; `/taste-status [--verify]` runs the same report without a model turn. |
 | `taste_start` | Deals a palette and type pairing, prints a brand `:root`, lists type pairings, swaps a dealt palette, or deals a page plan (`mode: plan`). Includes the latest plan controls such as `opening`, `architecture`, `hero`, `picture`, `view`, `seed` and `noRecord`. |
 | `taste_style` | Deals distinct 2.6 opening directions from a brief and can render editable HTML/CSS with `--from`, `--start` and `--type`. |
 | `taste_copy_lint` | Static copy scan: slop words and stock phrases (including Arabic stock phrases and calques), residue, device budgets, story shape, ask mappings, `[NEED]` placeholders and markdown leaks, with `file:line`. |
@@ -177,14 +177,18 @@ Upstream's maintainer packer (`tools/pack.mjs`), CLI installers and host
 marketplace manifests are not shipped: DSH installs and packs this plugin
 through its own package metadata.
 
-Two of the checks are also slash commands, so they run without spending a token:
+Three of the checks are also slash commands, so they run without spending a token:
 
 ```
 /taste-gate <page or URL> [--root <dir>] [--kind <kind>] [--rounds <n>] [--quick] [--done "<words>"]
 /taste-gate --start <page or URL> [--kind <kind>] [--new]
 /taste-gate --fingerprint [page or URL] [--root <dir>]
 /taste-lint <file or directory…> [--kind <kind>] [--category "<what is sold>"] [--year <year>] [--json]
+/taste-status [--verify]
 ```
+
+Pass `--` to stop flag parsing when a positional path starts with `--`, for
+example `/taste-lint -- --odd-name.html`.
 
 Load the complete taste workflow with `/dsh-taste`, copywriting with
 `/taste-copywriting`, UI/UX design intelligence with `/ui-ux-pro-max` (plus
@@ -221,7 +225,8 @@ Tools report the state word and append `[exit code: N]`. Findings and open gates
 output and structured value. A spawn failure, timeout, usage exit, aborted run,
 `ERROR` state, or unrecognized non-zero code is thrown at the DSH tool boundary,
 so the host marks the call `isError: true`; `/taste-gate` and `/taste-lint` map
-the same distinction to their error result. Tool values are lossless JSON: an
+the same distinction to their error result; `/taste-status` reports tool errors
+the same way. Tool values are lossless JSON: an
 absent spill file is `null`, never an `undefined` property.
 
 ## Configuration
@@ -252,9 +257,10 @@ Override the bundle row in the profile's `cordis.patch.yml`:
   frontmatter name (`ui-ux-pro-max`, `unslop`, `ui-styling`, `design-system`,
   `brand`, `design`, `slides`, `banner-design`).
 - **`nodePath`** resolves from the config value, then `DSH_TASTE_NODE`, then
-  `DSH_NODE_EXECUTABLE`, then the harness's own interpreter. Configured and
-  environment path values expand a leading `~` and resolve relative paths
-  against the harness process. The runner sets
+  `DSH_NODE_EXECUTABLE`, then the harness's own interpreter. A bare executable
+  name such as `node` is left for the host to resolve on `PATH`; path-like
+  values expand a leading `~` and resolve relative paths against the harness
+  process. The runner sets
   `ELECTRON_RUN_AS_NODE=1` on Node children, because in the packaged app
   `process.execPath` is the harness executable.
 - **`pythonPath`** resolves from the config value, then `DSH_TASTE_PYTHON`, then

@@ -1,5 +1,5 @@
 /**
- * The two slash commands that bypass the model entirely.
+ * The slash commands that bypass the model entirely.
  *
  * Upstream's workflow runs these checks over and over, and their output is
  * self-explanatory, so a user can type them and read the conclusion without
@@ -16,6 +16,7 @@ import type { ToolSpec } from './tool-specs.js'
 
 const GATE_HINT = '<page or URL> [--start <page or URL>] [--root <dir>] [--kind <kind>] [--rounds <n>] [--quick] [--done "<words>"] [--fingerprint]'
 const LINT_HINT = '<file or directory…> [--kind <kind>] [--category "<what is sold>"] [--year <year>] [--json]'
+const STATUS_HINT = '[--verify]'
 
 interface CommandTool {
   readonly name: string
@@ -80,6 +81,10 @@ export function parseFlags(
   const rest: string[] = []
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index] as string
+    if (token === '--') {
+      rest.push(...tokens.slice(index + 1))
+      break
+    }
     if (!token.startsWith('--')) {
       rest.push(token)
       continue
@@ -162,8 +167,9 @@ export function buildCommands({ tools }: CommandDeps): CommandDefinition[] {
   const byName = new Map(tools.map((tool) => [tool.name, tool]))
   const gate = byName.get('taste_gate')
   const lint = byName.get('taste_copy_lint')
-  if (gate === undefined || lint === undefined) {
-    throw new Error('dsh-taste: the gate and lint tools must exist before the commands')
+  const status = byName.get('taste_status')
+  if (gate === undefined || lint === undefined || status === undefined) {
+    throw new Error('dsh-taste: the gate, lint and status tools must exist before the commands')
   }
   const gateFlags = flagsOf(SPECS.taste_gate!)
   const lintFlags = flagsOf(SPECS.taste_copy_lint!)
@@ -192,6 +198,16 @@ export function buildCommands({ tools }: CommandDeps): CommandDefinition[] {
         const { flags, rest } = parseFlags(splitArgs(raw), lintFlags.booleans, lintFlags.values)
         if (rest.length === 0) return { error: `Usage: /taste-lint ${LINT_HINT}` }
         return { args: { targets: rest, ...flags } }
+      }),
+    },
+    {
+      name: 'taste-status',
+      description: 'Report plugin version, pinned upstream commits, vendored skills and interpreter/browser availability; --verify runs offline installation checks.',
+      input: { hint: STATUS_HINT },
+      handler: handlerFor(status, (raw) => {
+        const { flags, rest } = parseFlags(splitArgs(raw), ['verify'], [])
+        if (rest.length > 0) return { error: `Usage: /taste-status ${STATUS_HINT}` }
+        return { args: flags.verify === true ? { verify: true } : {} }
       }),
     },
   ]
