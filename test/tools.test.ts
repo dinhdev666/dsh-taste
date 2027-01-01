@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, delimiter, dirname, join } from 'node:path'
 import { resolveConfig } from '../lib/config.js'
 import { buildTools, flagify, TOOL_NAMES } from '../lib/tools.js'
 import { SPECS } from '../lib/tool-specs.js'
@@ -392,6 +392,19 @@ test('taste_status says whether the configured interpreter exists', async () => 
   const present = tools().find((t) => t.name === 'taste_status')
   const presentValue: any = await present.execute({}, {})
   assert.equal(presentValue.nodeExists, true)
+
+  const previousPath = process.env.PATH
+  process.env.PATH = `${dirname(process.execPath)}${delimiter}${previousPath ?? ''}`
+  try {
+    const bare: any = buildTools(resolveConfig({ nodePath: basename(process.execPath) }, {}), runner as any, { defineTool })
+      .find((t) => t.name === 'taste_status')!
+    const bareValue: any = await bare.execute({}, {})
+    assert.equal(bareValue.nodePath, basename(process.execPath))
+    assert.equal(bareValue.nodeExists, true)
+  } finally {
+    if (previousPath === undefined) delete process.env.PATH
+    else process.env.PATH = previousPath
+  }
 })
 
 test('the script inventory follows the listScripts config', async () => {
