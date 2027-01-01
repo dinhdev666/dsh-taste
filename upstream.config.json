@@ -13,11 +13,47 @@
         {
           "from": "tools",
           "to": "tools",
-          "files": ["lineup.mjs", "lineup-screens.mjs", "lineup.html", "replay.html"]
+          "files": [
+            "lineup.mjs",
+            "lineup-screens.mjs",
+            "lineup.html",
+            "replay.html"
+          ]
         },
         {
           "from": "examples/v2.6",
           "to": "examples/v2.6"
+        }
+      ]
+    },
+    {
+      "id": "ui-ux-pro-max-skill",
+      "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "ref": "main",
+      "skillsDir": ".claude/skills",
+      "primary": "ui-ux-pro-max",
+      "homepage": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+      "license": "MIT",
+      "exclude": [
+        "tests",
+        "__pycache__"
+      ]
+    },
+    {
+      "id": "unslop",
+      "repo": "heydamir/unslop",
+      "ref": "main",
+      "skillsDir": "skills",
+      "primary": "unslop",
+      "homepage": "https://github.com/heydamir/unslop",
+      "license": "CC-BY-4.0",
+      "exclude": [
+        "agents/openai.yaml"
+      ],
+      "extras": [
+        {
+          "from": "examples",
+          "to": "examples/unslop"
         }
       ]
     }

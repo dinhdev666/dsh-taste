@@ -12,11 +12,11 @@
  * inside the skill directory by default. A DSH plugin is installed package
  * content, so the runner redirects those paths into writable plugin state.
  */
-import { basename, isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { errorMessage } from './errors.js';
 import { ROOT, SKILLS_DIR } from './paths.js';
-import { skillDirectory } from './provider.js';
+import { skillDirectory, skillDirectoryByName } from './provider.js';
 const DEFAULT_MAX_STDOUT_BYTES = 8 * 1024 * 1024;
 const DEFAULT_MAX_STDERR_BYTES = 2 * 1024 * 1024;
 const SPILL_FACTOR = 8;
@@ -56,6 +56,9 @@ const EXIT_STATES = {
     'poster.mjs': { 0: 'OK', 1: 'ERROR' },
     'sign.mjs': { 0: 'OK', 1: 'ERROR' },
     'story.mjs': { 0: 'OK', 1: 'ERROR', 2: 'ERROR' },
+    // ui-ux-pro-max search and unslop snapshot both use 1 for a failed run.
+    'search.py': { 0: 'OK', 1: 'ERROR' },
+    'snapshot.mjs': { 0: 'OK', 1: 'ERROR' },
     'three-poster.mjs': { 0: 'OK', 1: 'ERROR', 2: 'TIMED_OUT' },
     'effects.mjs': { 0: 'OK', 1: 'ERROR' },
     'architecture.mjs': { 0: 'OK', 1: 'ERROR', 2: 'USAGE' },
@@ -144,8 +147,8 @@ export function resolveScriptPath(skillsDir, relative) {
     if (isAbsolute(relative)) {
         throw new Error(`dsh-taste: script must be relative to the skill directory, got ${relative}`);
     }
-    if (!relative.endsWith('.mjs')) {
-        throw new Error(`dsh-taste: script must be a .mjs file, got ${relative}`);
+    if (!/\.(?:mjs|cjs|py)$/.test(relative)) {
+        throw new Error(`dsh-taste: script must be a .mjs, .cjs or .py file, got ${relative}`);
     }
     const root = resolve(skillsDir);
     const target = resolve(root, relative);
@@ -210,6 +213,18 @@ export function createRunner(cfg, spawn, options = {}) {
         skillDir ??= await skillDirectory(SKILLS_DIR);
         return skillDir;
     };
+    const targetBaseDir = async (request) => {
+        if (request.skill === undefined)
+            return baseDir();
+        if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(request.skill)) {
+            throw new Error(`dsh-taste: invalid skill directory: ${request.skill}`);
+        }
+        if (options.skillDir !== undefined) {
+            const parent = dirname(resolve(options.skillDir));
+            return join(parent, request.skill);
+        }
+        return skillDirectoryByName(request.skill);
+    };
     const failure = (request, scriptPath, message, started) => failureResult(scriptPath, [scriptPath, ...(request.args ?? [])], message, Date.now() - started);
     return {
         async run(request) {
@@ -219,7 +234,7 @@ export function createRunner(cfg, spawn, options = {}) {
             }
             let scriptPath = request.script;
             try {
-                const base = request.scope === 'package' ? ROOT : await baseDir();
+                const base = request.scope === 'package' ? ROOT : await targetBaseDir(request);
                 scriptPath = await resolveRealScriptPath(base, request.script);
             }
             catch (error) {
@@ -228,7 +243,8 @@ export function createRunner(cfg, spawn, options = {}) {
             const deadlineMs = request.timeoutMs ?? cfg.timeoutMs;
             const deadline = AbortSignal.timeout(deadlineMs);
             const signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline;
-            const argv = [cfg.nodePath, scriptPath, ...(request.args ?? [])];
+            const python = extname(scriptPath).toLowerCase() === '.py';
+            const argv = [python ? cfg.pythonPath : cfg.nodePath, scriptPath, ...(request.args ?? [])];
             const spec = {
                 argv,
                 cwd: request.cwd ?? process.cwd(),
@@ -240,7 +256,9 @@ export function createRunner(cfg, spawn, options = {}) {
                 graceMs: cfg.graceMs,
                 signal,
                 env: {
-                    ELECTRON_RUN_AS_NODE: '1',
+                    ...(python
+                        ? { PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' }
+                        : { ELECTRON_RUN_AS_NODE: '1' }),
                     ...(cfg.chromePath ? { CHROME_PATH: cfg.chromePath } : {}),
                     ...stateEnvironment(cfg),
                     ...request.env,

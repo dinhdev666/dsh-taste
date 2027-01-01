@@ -5,15 +5,65 @@
       "id": "taste-skill",
       "repo": "Leonxlnx/taste-skill",
       "ref": "main",
-      "commit": "bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb"
+      "commit": "033b4aa63209158a6a8dd90c8a20bc2e782efbca"
+    },
+    {
+      "id": "ui-ux-pro-max-skill",
+      "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "ref": "main",
+      "commit": "c5bf3c9af7498dd38ffc0cf74b3c244208d42ea6"
+    },
+    {
+      "id": "unslop",
+      "repo": "heydamir/unslop",
+      "ref": "main",
+      "commit": "86c7e48a902b3ebab404a79489efdf16ae068773"
     }
   ],
   "upstreamDirs": [
+    "banner-design",
+    "brand",
+    "design",
+    "design-system",
+    "slides",
     "taste-copywriting",
-    "taste-skill"
+    "taste-skill",
+    "ui-styling",
+    "ui-ux-pro-max",
+    "unslop"
   ],
   "skipped": [],
   "skills": [
+    {
+      "dir": "banner-design",
+      "name": "banner-design",
+      "files": 2,
+      "treeHash": "64ffc8a16f4fd98257041f2ec4a12e8be2ea081bc9db583b483a09612a6a1086"
+    },
+    {
+      "dir": "brand",
+      "name": "brand",
+      "files": 17,
+      "treeHash": "42f7ac5c14c4ac4aac80a8d18c1594c391cee0e04eebe360b2a97782af5d39ab"
+    },
+    {
+      "dir": "design",
+      "name": "design",
+      "files": 35,
+      "treeHash": "2dab969fab17b00f9876b47eec283244e5f16f60b4c5b38922c9956705f09f61"
+    },
+    {
+      "dir": "design-system",
+      "name": "design-system",
+      "files": 26,
+      "treeHash": "93bdbc85309b914d4df4a3397d9936061dc69d287db26cb2b7b78a38efb08206"
+    },
+    {
+      "dir": "slides",
+      "name": "slides",
+      "files": 6,
+      "treeHash": "5fe6534aa1b4989a002c6a2967aaa3f81182ef8c0de1423b271ae9a929ba69d0"
+    },
     {
       "dir": "taste-copywriting",
       "name": "taste-copywriting",
@@ -25,6 +75,24 @@
       "name": "design-taste-frontend",
       "files": 3531,
       "treeHash": "82248be316f67c5663d0082fc4e89947cc229b55b52e7f87789d7f5de27001a8"
+    },
+    {
+      "dir": "ui-styling",
+      "name": "ui-styling",
+      "files": 93,
+      "treeHash": "e0cc48e05121ad9d394102d633d8a13c2a4796cfdeec3fd600cc3da803120bd4"
+    },
+    {
+      "dir": "ui-ux-pro-max",
+      "name": "ui-ux-pro-max",
+      "files": 49,
+      "treeHash": "5ce21648b193104871424552162e2e4e1edeb40de65f47de58864c3a84cc3c27"
+    },
+    {
+      "dir": "unslop",
+      "name": "unslop",
+      "files": 17,
+      "treeHash": "f9c947e239c0cbeababa277dd7dbfd654e95793b72497617cce36eff32323f96"
     }
   ],
   "extras": [
@@ -43,6 +111,14 @@
       "files": 26,
       "bytes": 3843793,
       "treeHash": "41451ed83c9f080bc99112e17025c46238c5e89eaf6d0ec7d04e038fec781c0a"
+    },
+    {
+      "from": "examples",
+      "to": "examples/unslop",
+      "source": "unslop",
+      "files": 4,
+      "bytes": 73865,
+      "treeHash": "cf73ca6b39a135663ada20c64004fe3cc8b2268fab697f87cc94386596f93f9f"
     }
   ]
 }

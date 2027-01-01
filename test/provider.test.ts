@@ -198,11 +198,17 @@ test('every vendored skill is served, with its own configurable name', async () 
   await rm(f.dir, { recursive: true, force: true })
 })
 
-test('the real vendored tree serves both available skills and resolves tokens', async () => {
+test('the real vendored tree serves every skill and resolves tokens', async () => {
   const provider = createSkillProvider(resolveConfig({}, {}), control())
   const { candidates, complete } = await provider.list({})
   assert.equal(complete, true)
-  assert.deepEqual(candidates.map((entry) => entry.name), ['dsh-taste', 'taste-copywriting'])
+  assert.deepEqual(candidates.map((entry) => entry.name), [
+    'dsh-taste', 'taste-copywriting', 'banner-design', 'brand', 'design', 'design-system',
+    'slides', 'ui-styling', 'ui-ux-pro-max', 'unslop',
+  ])
+  assert.equal(candidates[0]!.rank, 380)
+  assert.equal(candidates[1]!.rank, 381)
+  assert.equal(new Set(candidates.map((entry) => entry.rank)).size, candidates.length)
 
   const design = await provider.get(candidates[0]!, {})
   assert.ok(design)
@@ -224,6 +230,28 @@ test('the real vendored tree serves both available skills and resolves tokens', 
   assert.match(copy.content, /^# Taste Copywriting/)
   assert.equal(copy.invocation.modelInvocable, true)
   assert.equal(copy.invocation.userInvocable, true)
+
+  const uiux = await provider.get(candidates.find((entry) => entry.name === 'ui-ux-pro-max')!, {})
+  assert.ok(uiux)
+  assert.match(uiux.content, /^> \*\*DSH Taste adapter \(ui-ux-pro-max\)\.\*\*/)
+  assert.match(uiux.content, /`taste_uiux_search`/)
+  assert.equal(uiux.content.includes(join(candidates.find((entry) => entry.name === 'ui-ux-pro-max')!.path!, '..').replaceAll('\\', '/')), true)
+  assert.equal(uiux.content.includes('AskUserQuestion'), false)
+  assert.equal(uiux.content.includes('<skill-dir>'), false)
+
+  const unslop = await provider.get(candidates.find((entry) => entry.name === 'unslop')!, {})
+  assert.ok(unslop)
+  assert.match(unslop.content, /^> \*\*DSH Taste adapter \(unslop\)\.\*\*/)
+  assert.match(unslop.content, /`taste_unslop_snapshot`/)
+  assert.equal(unslop.content.includes('AskUserQuestion'), false)
+  assert.equal(unslop.content.includes('<skill-dir>'), false)
+  assert.equal(unslop.content.includes('<skill>'), false)
+  assert.equal(unslop.content.includes(join(candidates.find((entry) => entry.name === 'unslop')!.path!, '..').replaceAll('\\', '/')), true)
+
+  const brand = await provider.get(candidates.find((entry) => entry.name === 'brand')!, {})
+  assert.ok(brand)
+  assert.match(brand.content, /`taste_run` with `skill: "brand"`/)
+  assert.equal(brand.content.includes('AskUserQuestion'), false)
 })
 
 test('frontmatter helpers', () => {

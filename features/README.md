@@ -25,6 +25,6 @@ ours to edit.
 ## Not implemented yet
 
 No first-party feature or skill ships yet. This directory exists so the boundary
-is decided before the first one lands: the provider still serves only the
-vendored skill, and teaching it to register first-party skills is an open change
-in `lib/provider.ts`, not a finished behaviour.
+is decided before the first one lands: the provider serves the vendored upstream
+skills from `skills/`, and teaching it to register first-party skills is an open
+change in `lib/provider.ts`, not a finished behaviour.

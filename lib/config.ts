@@ -26,6 +26,8 @@ export interface PluginConfig {
   readonly timeoutMs: number
   readonly graceMs: number
   readonly nodePath: string
+  /** Python 3 interpreter for ui-ux-pro-max and design helpers. */
+  readonly pythonPath: string
   readonly chromePath: string | undefined
   readonly listScripts: boolean
   /**
@@ -59,9 +61,25 @@ const expandPath = (value: string): string => {
   return isAbsolute(value) ? value : resolve(value)
 }
 
+/**
+ * Interpreters can be configured as a path or as a bare executable name on
+ * PATH. Only path-like values are expanded; a bare name stays a name so the
+ * host resolves it through PATH.
+ */
+const expandProgram = (value: string): string => {
+  const pathLike = value === '~' || value.startsWith('~/') || value.startsWith('~\\')
+    || isAbsolute(value) || value.includes('/') || value.includes('\\') || /^[A-Za-z]:/.test(value)
+  return pathLike ? expandPath(value) : value
+}
+
 const optionalPath = (value: unknown, field: string): string | undefined => {
   const text = optionalString(value, field)
   return text === undefined ? undefined : expandPath(text)
+}
+
+const optionalProgram = (value: unknown, field: string): string | undefined => {
+  const text = optionalString(value, field)
+  return text === undefined ? undefined : expandProgram(text)
 }
 
 const optionalInteger = (value: unknown, field: string, min: number, max: number): number | undefined => {
@@ -114,9 +132,12 @@ export function resolveConfig(raw: unknown, env: Record<string, string | undefin
   }
 
   const configuredNode = optionalPath(input.nodePath, 'nodePath')
+  const configuredPython = optionalProgram(input.pythonPath, 'pythonPath')
   const configuredChrome = optionalPath(input.chromePath, 'chromePath')
   const envNode = optionalPath(env?.DSH_TASTE_NODE, 'DSH_TASTE_NODE')
   const hostNode = optionalPath(env?.DSH_NODE_EXECUTABLE, 'DSH_NODE_EXECUTABLE')
+  const envPython = optionalProgram(env?.DSH_TASTE_PYTHON, 'DSH_TASTE_PYTHON')
+  const hostPython = optionalProgram(env?.DSH_PYTHON_EXECUTABLE, 'DSH_PYTHON_EXECUTABLE')
   const configuredState = optionalPath(input.stateDir, 'stateDir')
   const envState = optionalPath(env?.DSH_TASTE_STATE, 'DSH_TASTE_STATE')
   const dshHome = optionalPath(env?.DSH_HOME, 'DSH_HOME') ?? join(homedir(), '.dsh')
@@ -128,6 +149,7 @@ export function resolveConfig(raw: unknown, env: Record<string, string | undefin
     timeoutMs: optionalInteger(input.timeoutMs, 'timeoutMs', 10000, 3600000) ?? DEFAULT_TIMEOUT_MS,
     graceMs: optionalInteger(input.graceMs, 'graceMs', 1000, 120000) ?? DEFAULT_GRACE_MS,
     nodePath: configuredNode ?? envNode ?? hostNode ?? process.execPath,
+    pythonPath: configuredPython ?? envPython ?? hostPython ?? (process.platform === 'win32' ? 'python' : 'python3'),
     chromePath: configuredChrome,
     listScripts,
     stateDir: configuredState ?? envState ?? join(dshHome, 'dsh-taste'),

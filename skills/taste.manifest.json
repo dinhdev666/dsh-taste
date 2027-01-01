@@ -1,19 +1,196 @@
 {
   "schemaVersion": 1,
   "pluginVersion": "2.6.1",
-  "generatedAt": "2026-12-24T13:27:55.132Z",
+  "generatedAt": "2027-01-01T09:56:09.802Z",
   "sources": [
     {
       "id": "taste-skill",
       "repo": "Leonxlnx/taste-skill",
       "ref": "main",
-      "commit": "bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb",
+      "commit": "033b4aa63209158a6a8dd90c8a20bc2e782efbca",
       "homepage": "https://github.com/Leonxlnx/taste-skill",
       "license": "MIT"
+    },
+    {
+      "id": "ui-ux-pro-max-skill",
+      "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "ref": "main",
+      "commit": "c5bf3c9af7498dd38ffc0cf74b3c244208d42ea6",
+      "homepage": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+      "license": "MIT"
+    },
+    {
+      "id": "unslop",
+      "repo": "heydamir/unslop",
+      "ref": "main",
+      "commit": "86c7e48a902b3ebab404a79489efdf16ae068773",
+      "homepage": "https://github.com/heydamir/unslop",
+      "license": "CC-BY-4.0"
     }
   ],
   "skipped": [],
   "skills": [
+    {
+      "dir": "banner-design",
+      "name": "banner-design",
+      "description": "Design banners for social media, ads, website heroes, creative assets, and print. Multiple art direction options with optional generated or supplied visuals. Actions: design, create, generate banner. Platforms: Facebook, Twitter/X, LinkedIn, YouTube, Instagram, Google Display, website hero, print. Styles: minimalist, gradient, bold typography, photo-based, illustrated, geometric, retro, glassmorphism, 3D, neon, duotone, editorial, collage.",
+      "whenToUse": null,
+      "modelInvocable": true,
+      "userInvocable": true,
+      "bodyStart": 598,
+      "primary": false,
+      "files": 2,
+      "bytes": 12068,
+      "treeHash": "64ffc8a16f4fd98257041f2ec4a12e8be2ea081bc9db583b483a09612a6a1086",
+      "references": [
+        "references/banner-sizes-and-styles.md"
+      ],
+      "scripts": [],
+      "subskills": [],
+      "tools": [],
+      "source": "ui-ux-pro-max-skill"
+    },
+    {
+      "dir": "brand",
+      "name": "brand",
+      "description": "Brand voice, visual identity, messaging frameworks, asset management, brand consistency. Activate for branded content, tone of voice, marketing assets, brand compliance, style guides.",
+      "whenToUse": null,
+      "modelInvocable": true,
+      "userInvocable": true,
+      "bodyStart": 313,
+      "primary": false,
+      "files": 17,
+      "bytes": 99054,
+      "treeHash": "42f7ac5c14c4ac4aac80a8d18c1594c391cee0e04eebe360b2a97782af5d39ab",
+      "references": [
+        "references/approval-checklist.md",
+        "references/asset-organization.md",
+        "references/brand-guideline-template.md",
+        "references/color-palette-management.md",
+        "references/consistency-checklist.md",
+        "references/logo-usage-rules.md",
+        "references/messaging-framework.md",
+        "references/typography-specifications.md",
+        "references/update.md",
+        "references/visual-identity.md",
+        "references/voice-framework.md"
+      ],
+      "scripts": [
+        "scripts/extract-colors.cjs",
+        "scripts/inject-brand-context.cjs",
+        "scripts/sync-brand-to-tokens.cjs",
+        "scripts/validate-asset.cjs"
+      ],
+      "subskills": [],
+      "tools": [],
+      "source": "ui-ux-pro-max-skill"
+    },
+    {
+      "dir": "design",
+      "name": "design",
+      "description": "Comprehensive design skill: brand identity, design tokens, UI styling, logo generation (55 styles, Gemini, Atlas Cloud, MuAPI, or MartLLM AI), corporate identity program (50 deliverables, CIP mockups), HTML presentations (Chart.js), banner design (22 styles, social/ads/web/print), icon design (15 styles, SVG, Gemini 3.1 Pro), social photos (HTML→screenshot, multi-platform). Actions: design logo, create CIP, generate mockups, build slides, design banner, generate icon, create social photos, social media images, brand identity, design system. Platforms: Facebook, Twitter, LinkedIn, YouTube, Instagram, Pinterest, TikTok, Threads, Google Ads.",
+      "whenToUse": null,
+      "modelInvocable": true,
+      "userInvocable": true,
+      "bodyStart": 786,
+      "primary": false,
+      "files": 35,
+      "bytes": 277592,
+      "treeHash": "2dab969fab17b00f9876b47eec283244e5f16f60b4c5b38922c9956705f09f61",
+      "references": [
+        "references/banner-sizes-and-styles.md",
+        "references/cip-deliverable-guide.md",
+        "references/cip-design.md",
+        "references/cip-prompt-engineering.md",
+        "references/cip-style-guide.md",
+        "references/design-routing.md",
+        "references/icon-design.md",
+        "references/logo-color-psychology.md",
+        "references/logo-design.md",
+        "references/logo-prompt-engineering.md",
+        "references/logo-style-guide.md",
+        "references/slides-copywriting-formulas.md",
+        "references/slides-create.md",
+        "references/slides-html-template.md",
+        "references/slides-layout-patterns.md",
+        "references/slides-strategies.md",
+        "references/slides.md",
+        "references/social-photos-design.md"
+      ],
+      "scripts": [
+        "scripts/cip/core.py",
+        "scripts/cip/generate.py",
+        "scripts/cip/render-html.py",
+        "scripts/cip/search.py",
+        "scripts/icon/generate.py",
+        "scripts/logo/core.py",
+        "scripts/logo/generate.py",
+        "scripts/logo/search.py"
+      ],
+      "subskills": [],
+      "tools": [],
+      "source": "ui-ux-pro-max-skill"
+    },
+    {
+      "dir": "design-system",
+      "name": "design-system",
+      "description": "Token architecture, component specifications, and slide generation. Three-layer tokens (primitive→semantic→component), CSS variables, spacing/typography scales, component specs, strategic slide creation. Use for design tokens, systematic design, brand-compliant presentations.",
+      "whenToUse": null,
+      "modelInvocable": true,
+      "userInvocable": true,
+      "bodyStart": 418,
+      "primary": false,
+      "files": 26,
+      "bytes": 186176,
+      "treeHash": "93bdbc85309b914d4df4a3397d9936061dc69d287db26cb2b7b78a38efb08206",
+      "references": [
+        "references/component-specs.md",
+        "references/component-tokens.md",
+        "references/primitive-tokens.md",
+        "references/semantic-tokens.md",
+        "references/states-and-variants.md",
+        "references/tailwind-integration.md",
+        "references/token-architecture.md"
+      ],
+      "scripts": [
+        "scripts/embed-tokens.cjs",
+        "scripts/fetch-background.py",
+        "scripts/generate-slide.py",
+        "scripts/generate-tokens.cjs",
+        "scripts/html-token-validator.py",
+        "scripts/search-slides.py",
+        "scripts/slide-token-validator.py",
+        "scripts/slide_search_core.py",
+        "scripts/validate-tokens.cjs"
+      ],
+      "subskills": [],
+      "tools": [],
+      "source": "ui-ux-pro-max-skill"
+    },
+    {
+      "dir": "slides",
+      "name": "slides",
+      "description": "Create strategic HTML presentations with Chart.js, design tokens, responsive layouts, copywriting formulas, and contextual slide strategies.",
+      "whenToUse": null,
+      "modelInvocable": true,
+      "userInvocable": true,
+      "bodyStart": 263,
+      "primary": false,
+      "files": 6,
+      "bytes": 19888,
+      "treeHash": "5fe6534aa1b4989a002c6a2967aaa3f81182ef8c0de1423b271ae9a929ba69d0",
+      "references": [
+        "references/copywriting-formulas.md",
+        "references/create.md",
+        "references/html-template.md",
+        "references/layout-patterns.md",
+        "references/slide-strategies.md"
+      ],
+      "scripts": [],
+      "subskills": [],
+      "tools": [],
+      "source": "ui-ux-pro-max-skill"
+    },
     {
       "dir": "taste-copywriting",
       "name": "taste-copywriting",
@@ -191,6 +368,99 @@
         "tools/typescale.mjs"
       ],
       "source": "taste-skill"
+    },
+    {
+      "dir": "ui-styling",
+      "name": "ui-styling",
+      "description": "Create beautiful, accessible user interfaces with shadcn/ui components (built on Radix UI + Tailwind), Tailwind CSS utility-first styling, and canvas-based visual designs. Use when building user interfaces, implementing design systems, creating responsive layouts, adding accessible components (dialogs, dropdowns, forms, tables), customizing themes and colors, implementing dark mode, generating visual designs and posters, or establishing consistent styling patterns across applications.",
+      "whenToUse": null,
+      "modelInvocable": true,
+      "userInvocable": true,
+      "bodyStart": 629,
+      "primary": false,
+      "files": 93,
+      "bytes": 5647562,
+      "treeHash": "e0cc48e05121ad9d394102d633d8a13c2a4796cfdeec3fd600cc3da803120bd4",
+      "references": [
+        "references/canvas-design-system.md",
+        "references/shadcn-accessibility.md",
+        "references/shadcn-components.md",
+        "references/shadcn-theming.md",
+        "references/tailwind-customization.md",
+        "references/tailwind-responsive.md",
+        "references/tailwind-utilities.md"
+      ],
+      "scripts": [
+        "scripts/shadcn_add.py",
+        "scripts/tailwind_config_gen.py"
+      ],
+      "subskills": [],
+      "tools": [],
+      "source": "ui-ux-pro-max-skill"
+    },
+    {
+      "dir": "ui-ux-pro-max",
+      "name": "ui-ux-pro-max",
+      "description": "UI/UX design intelligence for web, mobile, and desktop. This skill should be used when designing, building, reviewing, or fixing interfaces, including pages, components, design systems, accessibility, interaction, responsive layout, typography, color, charts, and stack-specific UI implementation. Searchable local data: 80 searchable styles (51 active), 194 product palettes and reasoning profiles, 74 font pairings, 141 UX guidelines, 105 icons, 20 GSAP presets, 25 chart types, and 23 stacks.",
+      "whenToUse": null,
+      "modelInvocable": true,
+      "userInvocable": true,
+      "bodyStart": 539,
+      "primary": true,
+      "files": 49,
+      "bytes": 3489289,
+      "treeHash": "5ce21648b193104871424552162e2e4e1edeb40de65f47de58864c3a84cc3c27",
+      "references": [
+        "references/pro-rules.md",
+        "references/quick-reference.md"
+      ],
+      "scripts": [
+        "scripts/core.py",
+        "scripts/design_system.py",
+        "scripts/preview.py",
+        "scripts/reasoning_contract.py",
+        "scripts/search.py",
+        "scripts/validate_data.py"
+      ],
+      "subskills": [],
+      "tools": [],
+      "source": "ui-ux-pro-max-skill"
+    },
+    {
+      "dir": "unslop",
+      "name": "unslop",
+      "description": "Turns vibecoded, AI-looking UI into a designed interface with its own character. Finds a direction from the product itself, then fixes spacing, color, icons, copy, type, layout, details, visuals and motion in that order, and can generate a real hero visual with an image tool when one is available. Use when the user asks to unslop, polish, clean up or redesign a screen so it stops looking AI-generated, or when a UI shows the usual tells like purple gradients, glows, gradient text, emoji labels, \"New ✨\" badges, glossy blobs, uppercase tracked labels, pulsing elements or uneven spacing. Works on React, Tailwind, HTML and CSS, for dashboards, apps and landing pages.",
+      "whenToUse": null,
+      "modelInvocable": true,
+      "userInvocable": true,
+      "bodyStart": 828,
+      "primary": true,
+      "files": 17,
+      "bytes": 1460924,
+      "treeHash": "f9c947e239c0cbeababa277dd7dbfd654e95793b72497617cce36eff32323f96",
+      "references": [
+        "references/cjk.md",
+        "references/effects.md",
+        "references/refs.md",
+        "references/refs/beacon-engraving.webp",
+        "references/refs/meadow-3d.webp",
+        "references/refs/story-dashboard-frames.webp",
+        "references/refs/unslop-dashboard-after.webp",
+        "references/refs/unslop-hero-after.webp",
+        "references/rtl.md",
+        "references/signs.md",
+        "references/tokens.md",
+        "references/visuals.md"
+      ],
+      "scripts": [
+        "scripts/snapshot.mjs",
+        "scripts/story-letters.mjs",
+        "scripts/story-path.mjs",
+        "scripts/story.mjs"
+      ],
+      "subskills": [],
+      "tools": [],
+      "source": "unslop"
     }
   ],
   "extras": [
@@ -209,6 +479,14 @@
       "files": 26,
       "bytes": 3843793,
       "treeHash": "41451ed83c9f080bc99112e17025c46238c5e89eaf6d0ec7d04e038fec781c0a"
+    },
+    {
+      "from": "examples",
+      "to": "examples/unslop",
+      "source": "unslop",
+      "files": 4,
+      "bytes": 73865,
+      "treeHash": "cf73ca6b39a135663ada20c64004fe3cc8b2268fab697f87cc94386596f93f9f"
     }
   ]
 }
